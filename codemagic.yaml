@@ -1,0 +1,117 @@
+workflows:
+  husk-ios:
+    name: Husk Full iOS IPA Builder (Codemagic fallback)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    # Manual-only: start this independent builder when GitHub Actions is queued
+    # or unavailable. Automatic push triggering would create duplicate builds.
+
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $HOME/.rustup/toolchains
+        - third_party/sources
+        - third_party/build
+        - build/ios-arm64
+        - guests/phase0
+        - src/rppairing-ios/target
+
+    environment:
+      groups:
+        - husk-ios
+      vars:
+        HUSK_REPOSITORY: strideproject77-lgtm/Husk
+        HUSK_LOG_BRANCH: husk-build-logs
+      xcode: latest
+      cocoapods: default
+
+    scripts:
+      - name: Build Husk IPA and TIPA from source
+        script: |
+          set -Eeuo pipefail
+          ROOT="$CM_BUILD_DIR"
+          LOG_DIR="$ROOT/.husk-build-logs"
+          mkdir -p "$LOG_DIR" "$ROOT/build/ci"
+          exec > >(tee -a "$LOG_DIR/build.log") 2>&1
+
+          publish_logs() {
+            BUILD_STATUS=$?
+            trap - EXIT
+            set +e
+            printf 'Build exit status: %s\n' "$BUILD_STATUS" >> "$LOG_DIR/build.log"
+            python3 - "$LOG_DIR/metadata.json" "$BUILD_STATUS" <<'PY'
+          import json, os, pathlib, sys
+          from datetime import datetime, timezone
+          pathlib.Path(sys.argv[1]).write_text(json.dumps({
+              "project": "Husk",
+              "repository": os.environ.get("HUSK_REPOSITORY", "strideproject77-lgtm/Husk"),
+              "branch": os.environ.get("CM_BRANCH", "unknown"),
+              "commit": os.environ.get("CM_COMMIT", "unknown"),
+              "build_id": os.environ.get("CM_BUILD_ID", "unknown"),
+              "build_number": os.environ.get("CM_BUILD_NUMBER", "unknown"),
+              "builder": "Codemagic",
+              "exit_status": int(sys.argv[2]),
+              "logs_branch": os.environ.get("HUSK_LOG_BRANCH", "husk-build-logs"),
+              "created_utc": datetime.now(timezone.utc).isoformat()
+          }, indent=2) + "\n", encoding="utf-8")
+          PY
+            python3 "$ROOT/scripts/publish_build_logs.py" \
+              --log-dir "$LOG_DIR" \
+              --output-dir "$ROOT/.husk-published-logs" \
+              --repository "$HUSK_REPOSITORY" \
+              --branch "$HUSK_LOG_BRANCH" || echo "WARNING: log publishing failed; Codemagic artifacts remain available."
+            exit "$BUILD_STATUS"
+          }
+          trap publish_logs EXIT
+
+          echo "Project: Husk"
+          echo "Repository: $HUSK_REPOSITORY"
+          echo "Branch: ${CM_BRANCH:-unknown}"
+          echo "Commit: ${CM_COMMIT:-unknown}"
+          echo "Codemagic build: ${CM_BUILD_NUMBER:-unknown}"
+
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install meson ninja pkg-config cmake xcodegen qemu
+
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          if ! rustup toolchain list | grep -Eq '^stable(-|$)'; then
+            rustup toolchain install stable --profile minimal
+          fi
+          if ! rustup target list --toolchain stable --installed | grep -Fxq aarch64-apple-ios; then
+            rustup target add aarch64-apple-ios --toolchain stable
+          fi
+          rustup default stable
+
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          meson --version
+          ninja --version
+          qemu-img --version
+          rustc --version
+          cargo --version
+
+          python3 -m unittest discover -s tests -p 'test_build_log_publisher.py' -v
+
+          # Same full native build path as GitHub Actions.
+          ./scripts/ci_build.sh "$ROOT/build/ci/Husk.ipa" 2>&1 | tee "$LOG_DIR/ci-build.log"
+
+          test -s "$ROOT/build/ci/Husk.ipa"
+          test -s "$ROOT/build/ci/Husk.tipa"
+          unzip -t "$ROOT/build/ci/Husk.ipa" 2>&1 | tee "$LOG_DIR/ipa-validation.log"
+          unzip -t "$ROOT/build/ci/Husk.tipa" 2>&1 | tee "$LOG_DIR/tipa-validation.log"
+          shasum -a 256 "$ROOT/build/ci/Husk.ipa" "$ROOT/build/ci/Husk.tipa" | tee "$LOG_DIR/artifact-sha256.txt"
+          ls -lh "$ROOT/build/ci/Husk.ipa" "$ROOT/build/ci/Husk.tipa"
+
+    artifacts:
+      - build/ci/Husk.ipa
+      - build/ci/Husk.tipa
+      - .husk-build-logs/**/*
+      - .husk-published-logs/**/*
+      - build/logs/**/*

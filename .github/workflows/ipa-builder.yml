@@ -1,0 +1,149 @@
+name: Husk iOS IPA Builder
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: "Run the complete native build and package IPA + TrollStore TIPA"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: husk-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ipa:
+    name: Full Husk iOS build and packaging
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      HUSK_REPOSITORY: ${{ github.repository }}
+      HUSK_LOG_BRANCH: husk-build-logs
+      HUSK_LOGS_GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout main source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up stable Rust and iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Restore native dependency build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/sources
+            third_party/build
+            build/ios-arm64
+            guests/phase0
+            src/rppairing-ios/target
+          key: husk-macos26-${{ hashFiles('scripts/**', 'patches/**', 'src/rppairing-ios/Cargo.lock') }}
+          restore-keys: |
+            husk-macos26-
+
+      - name: Install Husk native build dependencies
+        run: |
+          set -Eeuo pipefail
+          brew install meson ninja pkg-config cmake xcodegen qemu
+          command -v meson
+          command -v ninja
+          command -v pkg-config
+          command -v cmake
+          command -v xcodegen
+          command -v qemu-img
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustc --version
+          cargo --version
+
+      - name: Run build-log publisher tests
+        run: python3 -m unittest discover -s tests -p 'test_build_log_publisher.py' -v
+
+      - name: Build all Husk dependencies and package real device artifacts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          LOG_DIR="$ROOT/.husk-build-logs"
+          mkdir -p "$LOG_DIR" "$ROOT/build/ci"
+          exec > >(tee -a "$LOG_DIR/build.log") 2>&1
+
+          publish_logs() {
+            BUILD_STATUS=$?
+            trap - EXIT
+            set +e
+            printf 'Build exit status: %s\n' "$BUILD_STATUS" >> "$LOG_DIR/build.log"
+            python3 - "$LOG_DIR/metadata.json" "$BUILD_STATUS" <<'PY'
+          import json, os, pathlib, sys
+          from datetime import datetime, timezone
+          pathlib.Path(sys.argv[1]).write_text(json.dumps({
+              "project": "Husk",
+              "repository": os.environ.get("HUSK_REPOSITORY", "unknown"),
+              "branch": os.environ.get("GITHUB_REF_NAME", "unknown"),
+              "commit": os.environ.get("GITHUB_SHA", "unknown"),
+              "run_id": os.environ.get("GITHUB_RUN_ID", "unknown"),
+              "run_number": os.environ.get("GITHUB_RUN_NUMBER", "unknown"),
+              "builder": "GitHub Actions",
+              "exit_status": int(sys.argv[2]),
+              "logs_branch": os.environ.get("HUSK_LOG_BRANCH", "husk-build-logs"),
+              "created_utc": datetime.now(timezone.utc).isoformat()
+          }, indent=2) + "\n", encoding="utf-8")
+          PY
+            python3 "$ROOT/scripts/publish_build_logs.py" \
+              --log-dir "$LOG_DIR" \
+              --output-dir "$ROOT/.husk-published-logs" \
+              --repository "$HUSK_REPOSITORY" \
+              --branch "$HUSK_LOG_BRANCH" || echo "WARNING: log publishing failed; workflow artifacts remain available."
+            exit "$BUILD_STATUS"
+          }
+          trap publish_logs EXIT
+
+          echo "Project: Husk"
+          echo "Repository: $HUSK_REPOSITORY"
+          echo "Branch: ${GITHUB_REF_NAME:-unknown}"
+          echo "Commit: ${GITHUB_SHA:-unknown}"
+          echo "Runner: $(uname -a)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+
+          rustup target add aarch64-apple-ios
+          rustup show active-toolchain
+
+          # Run Husk's full source build, not an Xcode-only or placeholder IPA job.
+          ./scripts/ci_build.sh "$ROOT/build/ci/Husk.ipa" 2>&1 | tee "$LOG_DIR/ci-build.log"
+
+          test -s "$ROOT/build/ci/Husk.ipa"
+          test -s "$ROOT/build/ci/Husk.tipa"
+          unzip -t "$ROOT/build/ci/Husk.ipa" 2>&1 | tee "$LOG_DIR/ipa-validation.log"
+          unzip -t "$ROOT/build/ci/Husk.tipa" 2>&1 | tee "$LOG_DIR/tipa-validation.log"
+          shasum -a 256 "$ROOT/build/ci/Husk.ipa" "$ROOT/build/ci/Husk.tipa" | tee "$LOG_DIR/artifact-sha256.txt"
+          ls -lh "$ROOT/build/ci/Husk.ipa" "$ROOT/build/ci/Husk.tipa"
+
+      - name: Upload IPA, TIPA and build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Husk-iOS-Artifacts-${{ github.run_number }}
+          path: |
+            build/ci/Husk.ipa
+            build/ci/Husk.tipa
+            .husk-build-logs/**
+            .husk-published-logs/**
+            build/logs/**
+          if-no-files-found: warn
+          retention-days: 14
