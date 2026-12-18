@@ -4,12 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      build_ipa:
-        description: "Run the complete native build and package IPA + TrollStore TIPA"
-        required: true
-        type: boolean
-        default: true
 
 permissions:
   contents: write
