@@ -93,6 +93,10 @@ workflows:
           fi
           rustup default stable
 
+          # Xcode's Metal compiler is an optional downloadable component on hosted images.
+          # Husk's ANGLE build invokes Apple's metal toolchain; fail here with a clear diagnostic.
+          xcodebuild -downloadComponent MetalToolchain
+          xcrun --find metal
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           meson --version

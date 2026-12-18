@@ -128,8 +128,15 @@ def publish(output_dir: pathlib.Path, repository: str, branch: str) -> bool:
             env=env,
         )
         if result.returncode:
-            print("WARNING: log branch publishing failed; build artifacts remain available.")
+            print("WARNING: GitHub rejected the log-branch push; build artifacts remain available.")
             print(result.stdout[-4000:])
+            if "403" in result.stdout or "denied" in result.stdout.lower():
+                print(
+                    "ACTION REQUIRED: replace Codemagic HUSK_LOGS_GITHUB_TOKEN with a token "
+                    "that has access to this repository and Contents: Read and write "
+                    "(fine-grained token), or classic PAT repo scope. Recheck the "
+                    "husk-ios environment group and restart the build."
+                )
             return False
         print(f"Published redacted log parts to {repository}@{branch}.")
         return True
