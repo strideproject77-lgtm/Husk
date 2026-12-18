@@ -67,6 +67,9 @@ angle_build () {
         CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
         WK_AVAILABILITY_OVERLAY_FLAGS="" WK_AVAILABILITY_OVERLAY_SWIFT_FLAGS="" \
         IPHONEOS_DEPLOYMENT_TARGET="15.5" \
+        # Husk currently consumes EGL/GLES, not ANGLE's optional WebGPU backend. \
+        # Disable WebGPU so the iOS link does not request the unavailable WebGPU.framework. \
+        ENABLE_WEBGL_WEBGPU=NO \
         OTHER_CFLAGS='$(inherited) -Wno-unguarded-availability-new' \
         OTHER_CPLUSPLUSFLAGS='$(inherited) -Wno-unguarded-availability-new' \
         ${ldflags[@]+"${ldflags[@]}"} \
