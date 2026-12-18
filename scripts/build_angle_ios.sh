@@ -60,8 +60,8 @@ angle_build () {
         ldflags=("OTHER_LDFLAGS=\$(inherited) -Wl,-alias_list,$1")
     fi
 
-    # Husk consumes EGL/GLES, not ANGLE's optional WebGPU backend. Disable it so \
-    # the iOS link does not request the unavailable WebGPU.framework. \
+    # Husk consumes EGL/GLES, not ANGLE's optional WebGPU backend. Disable it so
+    # the iOS link does not request the unavailable WebGPU.framework.
     env -i PATH="$PATH" HOME="$HOME" xcodebuild archive \
         -archivePath "ANGLE" -scheme "ANGLE" \
         -sdk iphoneos -arch arm64 -configuration Release \
