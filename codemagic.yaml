@@ -31,6 +31,10 @@ workflows:
       - name: Build Husk IPA and TIPA from source
         script: |
           set -Eeuo pipefail
+          if [ "${CM_BRANCH:-main}" != "main" ]; then
+            echo "Refusing to build non-main branch: ${CM_BRANCH:-unknown}" >&2
+            exit 2
+          fi
           ROOT="$CM_BUILD_DIR"
           LOG_DIR="$ROOT/.husk-build-logs"
           mkdir -p "$LOG_DIR" "$ROOT/build/ci"
