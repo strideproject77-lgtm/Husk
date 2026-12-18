@@ -38,6 +38,15 @@ fetch virgl https://github.com/utmapp/virglrenderer.git "$VIRGL_COMMIT"
 
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
 
+# virglrenderer's Meson configuration imports PyYAML through the exact Python
+# interpreter Meson discovers on PATH (Codemagic's pyenv Python on hosted macOS).
+PYTHON3="$(command -v python3)"
+if ! "$PYTHON3" -c 'import yaml' >/dev/null 2>&1; then
+    echo "==> installing PyYAML for Meson Python: $PYTHON3"
+    "$PYTHON3" -m pip install --user PyYAML
+fi
+"$PYTHON3" -c 'import yaml; print("PyYAML", yaml.__version__)'
+
 echo "==> libepoxy"
 # epoxy dlopens EGL by a hardcoded per-platform name, and on iOS that is
 # "EGL.framework/EGL". UTM satisfies it by packaging ANGLE as a framework; Husk
