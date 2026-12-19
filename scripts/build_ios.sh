@@ -177,8 +177,31 @@ stage_qemu() {
     [ -x "$host_cc" ] || fail "qemu host compiler" "$log"
     echo "[host compiler] $host_cc"
 
-    banner "building qemu (this is the long one)"
+    # QEMU's configure-generated native file is not being applied by this
+    # UTM-pinned configure build. Force Meson to load an explicit build-machine
+    # compiler file; the cross file continues to target arm64-apple-ios.
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
+    cat > "$dir/_husk_build/husk-native.meson" <<EOF
+[binaries]
+c = ["$host_cc"]
+EOF
+    python3 - "$dir/configure" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = 'NINJA=$ninja $meson setup "$@" "$PWD" "$source_path"'
+new = 'NINJA=$ninja $meson setup "$@" --native-file husk-native.meson "$PWD" "$source_path"'
+if "husk-native.meson" not in s:
+    if old not in s:
+        raise SystemExit("QEMU configure Meson setup anchor not found; refusing an unverified patch")
+    s = s.replace(old, new, 1)
+    p.write_text(s)
+if "husk-native.meson" not in s:
+    raise SystemExit("QEMU configure native-file injection verification failed")
+PY
+    grep -n -A2 -B2 'husk-native.meson' "$dir/configure" || fail "qemu native compiler configuration" "$log"
+
+    banner "building qemu (this is the long one)"
     ( cd "$dir/_husk_build" \
       && ../configure \
             --host-cc="$host_cc" \
