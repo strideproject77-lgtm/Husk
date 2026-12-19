@@ -9,8 +9,9 @@ if [ "$#" -ne 1 ]; then
 fi
 IMG="$1"
 OUT="$HUSK_ROOT/build/android-system"
-APEX_OUT="$OUT/apex"
-FRAMEWORK_OUT="$OUT/framework"
+RUNTIME_INPUT="$HUSK_ROOT/build/android-runtime-inputs"
+APEX_OUT="$RUNTIME_INPUT/apex"
+FRAMEWORK_OUT="$RUNTIME_INPUT/framework"
 DEBUGFS="$(command -v debugfs || true)"
 if [ -z "$DEBUGFS" ]; then
     for candidate in /opt/homebrew/opt/e2fsprogs/sbin/debugfs /usr/local/opt/e2fsprogs/sbin/debugfs; do
@@ -93,7 +94,7 @@ with open(raw, "rb") as image:
         raise SystemExit("system logical partition not found in super metadata")
 PY
 
-rm -rf "$OUT"
+rm -rf "$OUT" "$RUNTIME_INPUT"
 mkdir -p "$OUT/etc" "$OUT/fonts" "$OUT/cacerts" "$APEX_OUT" "$FRAMEWORK_OUT" "$WORK/dump"
 echo "==> extracting system fonts"
 "$DEBUGFS" -R "rdump /system/fonts $WORK/dump" "$WORK/system.img" >/dev/null
@@ -156,5 +157,6 @@ echo "==> building Java framework/runtime"
 ANDROID_APEX_ROOT="$APEX_OUT" HTTP_LEGACY="$FRAMEWORK_OUT/org.apache.http.legacy.jar" \
 FRAMEWORK_RES="$FRAMEWORK_OUT/framework-res.apk" HUSK_JDK="$JDK" HUSK_D8="$D8" \
     "$HUSK_ROOT/scripts/build_java_runtime.sh" "$APEX_OUT"
+rm -rf "$RUNTIME_INPUT"
 echo "==> Android assets: $(find "$OUT/fonts" -type f | wc -l | tr -d ' ') fonts, $(find "$OUT/cacerts" -type f | wc -l | tr -d ' ') CA certificates"
 echo "==> Java runtime: $(du -sh "$HUSK_ROOT/build/java-runtime" | cut -f1)"
