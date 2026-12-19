@@ -183,8 +183,10 @@ stage_qemu() {
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
     # Meson machine files use INI-style single-quoted strings. JSON-style
     # double quotes are rejected by Meson 1.5 before QEMU configuration starts.
-    case "$host_cc" in
-        *"'"*|*
+    printf "[binaries]\nc = ['%s']\n" "$host_cc" > "$dir/_husk_build/husk-native.meson"
+    grep -Fq "c = ['$host_cc']" "$dir/_husk_build/husk-native.meson" || \
+        fail "qemu native compiler file generation" "$log"
+
     python3 - "$dir/configure" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
