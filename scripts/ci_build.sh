@@ -51,6 +51,12 @@ if [ ! -d build/ios-arm64/lib/MoltenVK.xcframework ]; then
     ./scripts/build_moltenvk_ios.sh
 fi
 
+step "PS4 source dependencies"
+./scripts/fetch_ps4_sources.sh
+
+step "PS4 console module"
+./scripts/build_ps4_ios.sh
+
 step "on-device pairing (Rust)"
 ./scripts/build_rppairing_ios.sh
 

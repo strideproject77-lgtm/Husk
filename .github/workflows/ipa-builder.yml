@@ -33,6 +33,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Java 17 for the Android framework compiler
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Set up stable Rust and iOS target
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -54,13 +60,15 @@ jobs:
       - name: Install Husk native build dependencies
         run: |
           set -Eeuo pipefail
-          brew install meson ninja pkg-config cmake xcodegen qemu
+          brew install meson ninja pkg-config cmake xcodegen qemu nasm autoconf automake libtool gettext
           command -v meson
           command -v ninja
           command -v pkg-config
           command -v cmake
           command -v xcodegen
           command -v qemu-img
+          command -v java
+          command -v javac
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           rustc --version
