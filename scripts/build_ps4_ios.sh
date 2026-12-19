@@ -14,6 +14,7 @@ OUT="$HUSK/build/ios-arm64/lib"
 JOBS="$(printenv JOBS || sysctl -n hw.ncpu)"
 CORE_EXPECTED="03c2deba16f6450f651a51b0e6ae45b66305022b"
 FEX_EXPECTED="220ab1e6d5aec14e43428f97c75530fc0113ce08"
+RECONFIGURE_CORE=0
 [ -d "$BACHATA/.git" ] && [ -d "$FEX/.git" ] || { echo "run scripts/fetch_ps4_sources.sh first" >&2; exit 1; }
 [ "$(git -C "$BACHATA" branch --show-current)" = husk ] || { echo "AetherPS4 must be on branch husk" >&2; exit 1; }
 [ "$(git -C "$FEX" branch --show-current)" = fex-snapshot ] || { echo "FEX source must be on branch fex-snapshot" >&2; exit 1; }
@@ -48,7 +49,7 @@ if [ ! -f "$CORE_BUILD/CMakeCache.txt" ]; then
         -DFEXCORE_GUEST_CPU_BUILD_DIR="$FEX_BUILD" -DFEXCORE_GUEST_CPU_SOURCE_DIR="$FEX_SRC" \
         -DENABLE_SHADPS4_IOS_LIB=ON -DENABLE_HUSK_MODULE=ON -DENABLE_DISCORD_RPC=OFF -DENABLE_UPDATER=OFF \
         -DIMGUI_FONT_EMBED_EXECUTABLE="$FONT_TOOL" -DALLOWS_ONESHOT_TIMERS_WITH_TIMEOUT_ZERO_EXITCODE=0
-elif [ "$(printenv RECONFIGURE_CORE || true)" = 1 ]; then
+elif [ "$RECONFIGURE_CORE" = 1 ]; then
     cmake "$CORE_BUILD"
 fi
 ninja -C "$CORE_BUILD" huskps4

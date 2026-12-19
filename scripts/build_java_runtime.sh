@@ -9,6 +9,10 @@ APEX="${1:-${ANDROID_APEX_ROOT:-}}"
 HTTP_LEGACY="${HTTP_LEGACY:-}"
 FRAMEWORK_RES="${FRAMEWORK_RES:-}"
 OUT="$R/build/java-runtime"
+JDK="$(printenv HUSK_JDK || printenv JAVA_HOME || true)"
+D8="$(printenv HUSK_D8 || echo "$R/third_party/tools/r8-8.5.35.jar")"
+[ -n "$JDK" ] && [ -x "$JDK/bin/javac" ] || { echo "JDK 17 is required; set JAVA_HOME" >&2; exit 1; }
+[ -s "$D8" ] || { echo "R8/D8 missing; run scripts/fetch_java_toolchain.sh" >&2; exit 1; }
 
 [ -n "$APEX" ] && [ -d "$APEX" ] || {
     echo "usage: ANDROID_APEX_ROOT=<extracted Lineage APEX root> $0 [apex-root]" >&2

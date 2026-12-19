@@ -19,9 +19,10 @@ checkout_pinned() {
         echo "[git ] $url ($branch)"
         git clone --depth 1 --branch "$branch" "$url" "$directory"
     fi
+    local remote
     remote="$(git -C "$directory" remote get-url origin)"
     [ "$remote" = "$url" ] || { echo "wrong origin in $directory: $remote" >&2; exit 1; }
-    if [ "$(git -C "$directory" rev-parse HEAD)" != "$revision" ]; then
+    if [ "$(git -C "$directory" branch --show-current)" != "$branch" ] || [ "$(git -C "$directory" rev-parse HEAD)" != "$revision" ]; then
         git -C "$directory" fetch --depth 1 origin "$revision"
         git -C "$directory" checkout -B "$branch" "$revision"
     fi
