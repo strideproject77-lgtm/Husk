@@ -8,7 +8,7 @@
 #
 # Usage: ./scripts/build_ios.sh [stage ...]      (no args = all stages)
 #        stages: libffi glib pixman libucontext libslirp qemu
-set -uo pipefail
+set -euo pipefail
 
 HUSK_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$HUSK_ROOT/third_party/build"
@@ -258,6 +258,12 @@ STAGES=("$@")
 
 echo "HUSK build: PREFIX=$PREFIX"
 echo "            SDK=$SDKROOT ($SDKVERSION), min=$SDKMINVER, ncpu=$NCPU"
-for s in "${STAGES[@]}"; do "stage_$s"; done
+for s in "${STAGES[@]}"; do
+    case "$s" in
+        libffi|glib|pixman|libucontext|libslirp|qemu|qemurebuild) ;;
+        *) echo "unknown build stage: $s" >&2; exit 2 ;;
+    esac
+    "stage_$s"
+done
 banner "build complete"
 ls -la "$PREFIX/lib" 2>/dev/null | head -20

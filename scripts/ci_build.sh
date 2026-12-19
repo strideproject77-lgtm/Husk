@@ -42,6 +42,9 @@ step "integrate Husk sources into QEMU, then rebuild it"
 
 step "guest kernel + firmware"
 ./scripts/fetch_phase0_guest.sh
+for required in guests/phase0/vmlinuz-virt guests/phase0/initramfs-virt guests/phase0/edk2-aarch64-code.fd; do
+    [ -s "$required" ] || { echo "required guest asset missing: $required" >&2; exit 1; }
+done
 
 if [ ! -d build/ios-arm64/lib/MoltenVK.xcframework ]; then
     step "MoltenVK (Vulkan over Metal, for Unreal Engine games)"

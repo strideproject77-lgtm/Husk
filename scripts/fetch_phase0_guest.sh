@@ -35,19 +35,28 @@ echo "[sha ] verifying"
 curl -fsL "$BASE/$NETBOOT.sha256" -o "$NETBOOT.sha256"
 shasum -a 256 -c "$NETBOOT.sha256"
 
-if [ ! -f vmlinuz-virt ]; then
-    echo "[tar ] unpacking kernel + initramfs"
+if [ ! -s vmlinuz-virt ] || [ ! -s initramfs-virt ]; then
+    echo "[tar ] extracting kernel + initramfs"
     tar -xf "$NETBOOT"
-    find . -name 'vmlinuz-virt' -exec cp {} ./vmlinuz-virt \; 2>/dev/null || true
-    find . -name 'initramfs-virt' -exec cp {} ./initramfs-virt \; 2>/dev/null || true
+    kernel="$(find . -type f -name vmlinuz-virt -print -quit)"
+    initrd="$(find . -type f -name initramfs-virt -print -quit)"
+    [ -n "$kernel" ] && [ -s "$kernel" ] || { echo "Alpine archive has no vmlinuz-virt" >&2; exit 1; }
+    [ -n "$initrd" ] && [ -s "$initrd" ] || { echo "Alpine archive has no initramfs-virt" >&2; exit 1; }
+    cp "$kernel" ./vmlinuz-virt
+    cp "$initrd" ./initramfs-virt
 fi
 
-# edk2 firmware, for the Phase 1 ISO/disk path.
+[ -s vmlinuz-virt ] || { echo "missing guest kernel: $OUT/vmlinuz-virt" >&2; exit 1; }
+[ -s initramfs-virt ] || { echo "missing guest initramfs: $OUT/initramfs-virt" >&2; exit 1; }
+
+# edk2 firmware, required by the Phase 1 disk/UEFI path and package validation.
 FW_SRC="$HUSK_ROOT/third_party/build/qemu-10.0.12-utm/pc-bios/edk2-aarch64-code.fd.bz2"
-if [ -f "$FW_SRC" ] && [ ! -f edk2-aarch64-code.fd ]; then
+if [ ! -s edk2-aarch64-code.fd ]; then
+    [ -s "$FW_SRC" ] || { echo "missing QEMU edk2 firmware source: $FW_SRC" >&2; exit 1; }
     echo "[bz2 ] unpacking edk2-aarch64-code.fd"
     bunzip2 -c "$FW_SRC" > edk2-aarch64-code.fd
 fi
+[ -s edk2-aarch64-code.fd ] || { echo "edk2 firmware extraction failed" >&2; exit 1; }
 
 echo "--- guests/phase0 ---"
-ls -la "$OUT" | grep -vE '^total|\.part$'
+ls -lh vmlinuz-virt initramfs-virt edk2-aarch64-code.fd

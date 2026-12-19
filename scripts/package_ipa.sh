@@ -62,10 +62,14 @@ else
 fi
 
 echo "==> building"
+# Remove any previous app so a failed build can never be mistaken for a fresh one.
+rm -rf "$DD/Build/Products/Release-iphoneos/Husk.app"
+set -o pipefail
 xcodebuild -project "$HUSK_ROOT/src/app/Husk.xcodeproj" -scheme Husk \
     -sdk iphoneos -configuration Release -derivedDataPath "$DD" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-    build 2>&1 | tee "$DD/build.log" | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+    build 2>&1 | tee "$DD/build.log"
+
 
 # A failed build used to sail straight past this: the previous .app is still in
 # DerivedData, so validation and packaging both succeed and produce an IPA of

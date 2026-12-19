@@ -3,28 +3,56 @@
 # libcore's jars and native libraries (ART APEX), ICU (i18n APEX), time zones (tzdata APEX), conscrypt, Husk's Java framework, and
 # the platform's resources (framework-res.apk, stripped).
 # The APEX root comes from the Lineage system image (see build_android_system.sh); output: build/java-runtime.
-set -e
+set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
-APEX="${1:-/Volumes/GTAV/husk2/root/apex}"
+APEX="${1:-${ANDROID_APEX_ROOT:-}}"
+HTTP_LEGACY="${HTTP_LEGACY:-}"
+FRAMEWORK_RES="${FRAMEWORK_RES:-}"
 OUT="$R/build/java-runtime"
-rm -rf "$OUT"; mkdir -p "$OUT"
-copy() { mkdir -p "$OUT/$(dirname "$1")"; cp "$APEX/$1" "$OUT/$1"; }
-for j in core-oj core-libart okhttp bouncycastle apache-xml; do copy com.android.art/javalib/$j.jar; done
-for l in libandroidio libbase libc++ libexpat libjavacore libnativehelper libopenjdk; do copy com.android.art/lib64/$l.so; done
+
+[ -n "$APEX" ] && [ -d "$APEX" ] || {
+    echo "usage: ANDROID_APEX_ROOT=<extracted Lineage APEX root> $0 [apex-root]" >&2
+    exit 2
+}
+[ -f "$APEX/com.android.art/javalib/core-oj.jar" ] || { echo "invalid APEX root: missing com.android.art" >&2; exit 1; }
+[ -s "$HTTP_LEGACY" ] || { echo "set HTTP_LEGACY to org.apache.http.legacy.jar from the same Android image" >&2; exit 1; }
+[ -s "$FRAMEWORK_RES" ] || { echo "set FRAMEWORK_RES to framework-res.apk from the same Android image" >&2; exit 1; }
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+copy() {
+    local rel="$1"
+    [ -s "$APEX/$rel" ] || { echo "missing required Android runtime file: $APEX/$rel" >&2; exit 1; }
+    mkdir -p "$OUT/$(dirname "$rel")"
+    cp "$APEX/$rel" "$OUT/$rel"
+}
+for j in core-oj core-libart okhttp bouncycastle apache-xml; do copy "com.android.art/javalib/$j.jar"; done
+for l in libandroidio libbase libc++ libexpat libjavacore libnativehelper libopenjdk; do copy "com.android.art/lib64/$l.so"; done
 copy com.android.i18n/javalib/core-icu4j.jar
-for l in libicu libicui18n libicuuc libicu_jni libandroidicu; do [ -f "$APEX/com.android.i18n/lib64/$l.so" ] && copy com.android.i18n/lib64/$l.so; done
-mkdir -p "$OUT/com.android.i18n/etc"; cp -R "$APEX/com.android.i18n/etc/icu" "$OUT/com.android.i18n/etc/"
-mkdir -p "$OUT/com.android.tzdata"; cp -R "$APEX/com.android.tzdata/etc" "$OUT/com.android.tzdata/"
+for l in libicu libicui18n libicuuc libicu_jni libandroidicu; do
+    f="com.android.i18n/lib64/$l.so"
+    [ ! -s "$APEX/$f" ] || copy "$f"
+done
+[ -d "$APEX/com.android.i18n/etc/icu" ] || { echo "missing ICU data in APEX root" >&2; exit 1; }
+mkdir -p "$OUT/com.android.i18n/etc"
+cp -R "$APEX/com.android.i18n/etc/icu" "$OUT/com.android.i18n/etc/"
+[ -d "$APEX/com.android.tzdata/etc" ] || { echo "missing timezone data in APEX root" >&2; exit 1; }
+mkdir -p "$OUT/com.android.tzdata"
+cp -R "$APEX/com.android.tzdata/etc" "$OUT/com.android.tzdata/"
 copy com.android.conscrypt/javalib/conscrypt.jar
-# conscrypt's natives (HTTPS for Java code): its JNI library and the BoringSSL it links
-for l in libjavacrypto libcrypto libssl; do copy com.android.conscrypt/lib64/$l.so; done
+for l in libjavacrypto libcrypto libssl; do copy "com.android.conscrypt/lib64/$l.so"; done
 "$R/src/java-framework/build.sh" "$OUT/husk-framework.dex"
-# Apache HttpClient (org.apache.http.legacy), the platform's own, from /system/framework of the same image
-cp "${HTTP_LEGACY:-/Volumes/GTAV/husk2/modules/jars/org.apache.http.legacy.jar}" "$OUT/org.apache.http.legacy.jar"
-# the platform's resources (themes, styles, layouts, drawables), from the same system image, without what an iPhone never picks
-python3 "$R/tools/strip_framework_res.py" "${FRAMEWORK_RES:-/Volumes/GTAV/husk2/aosp/fw/framework-res.apk}" "$OUT/framework-res.apk"
-# Optional AOSP framework.jar (not in git). When present, Java apps prefer it over husk-framework.dex.
-if [ "${HUSK_AOSP:-}" != "0" ]; then
-    "$R/scripts/copy_aosp_bundle.sh" "${ANDROID_SYSROOT:-/Volumes/GTAV/husk2/root/system}" "$OUT/aosp" || true
+cp "$HTTP_LEGACY" "$OUT/org.apache.http.legacy.jar"
+python3 "$R/tools/strip_framework_res.py" "$FRAMEWORK_RES" "$OUT/framework-res.apk"
+if [ "${HUSK_AOSP:-0}" != "0" ]; then
+    ANDROID_SYSROOT="${ANDROID_SYSROOT:-}"
+    if [ -n "$ANDROID_SYSROOT" ] && [ -d "$ANDROID_SYSROOT" ]; then
+        "$R/scripts/copy_aosp_bundle.sh" "$ANDROID_SYSROOT" "$OUT/aosp"
+    else
+        echo "HUSK_AOSP is enabled but ANDROID_SYSROOT is missing; set HUSK_AOSP=0 to omit it" >&2
+        exit 1
+    fi
 fi
+[ -s "$OUT/husk-framework.dex" ] || { echo "Java framework build produced no DEX" >&2; exit 1; }
+[ -s "$OUT/framework-res.apk" ] || { echo "framework resource extraction produced no APK" >&2; exit 1; }
 du -sh "$OUT"
