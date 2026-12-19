@@ -79,6 +79,20 @@ jobs:
       - name: Run build-log publisher tests
         run: python3 -m unittest discover -s tests -p 'test_build_log_publisher.py' -v
 
+      - name: Validate build script syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/fetch_ps4_sources.sh
+          bash -n scripts/build_ps4_ios.sh
+          bash -n scripts/fetch_android_system_image.sh
+          bash -n scripts/fetch_java_toolchain.sh
+          bash -n scripts/build_android_system.sh
+          bash -n scripts/build_java_runtime.sh
+          bash -n src/java-framework/build.sh
+          bash -n scripts/ci_build.sh
+          bash -n scripts/package_ipa.sh
+
       - name: Build all Husk dependencies and package real device artifacts
         shell: bash
         run: |
