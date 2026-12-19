@@ -201,8 +201,21 @@ targets:
           VARS_SEED="$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/lineage-efi-vars-seed.fd"
           VDB_SEED="$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/lineage-vdb-seed.qcow2"
           rm -f "$VARS_SEED" "$VDB_SEED"
-          "$QEMU_IMG" create -f qcow2 "$VARS_SEED" 64M
-          "$QEMU_IMG" create -f qcow2 "$VDB_SEED" 16G
+          # QEMU's pflash backend opens the variable store as a raw flash
+          # device. A qcow2 file with a .fd suffix passes an existence check
+          # but is not a valid firmware variable store and prevents UEFI boot.
+          # Match the raw 64 MiB seed used by the guest provisioning script.
+          dd if=/dev/zero of="$VARS_SEED" bs=1m count=64
+          # Userdata is a real qcow2 disk: sparse on disk, 16 GiB virtual.
+          "$QEMU_IMG" create -f qcow2 -o compat=1.1 "$VDB_SEED" 16G
+          [ "$(stat -f '%z' "$VARS_SEED")" -eq $((64 * 1024 * 1024)) ] || {
+            echo "error: UEFI variable store seed is not 64 MiB raw" >&2
+            exit 1
+          }
+          "$QEMU_IMG" info "$VDB_SEED" | grep -q 'file format: qcow2' || {
+            echo "error: userdata seed is not a valid qcow2 image" >&2
+            exit 1
+          }
 
           # The parts of Android's /system that apps on the translation layer read directly: CA certificates and the system
           # fonts (scripts/build_android_system.sh makes them from the Lineage image). Flutter apps need both.
