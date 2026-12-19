@@ -172,36 +172,43 @@ stage_qemu() {
     # QEMU builds small code generators for the build machine while cross-
     # compiling the emulator for iOS. Keep the native macOS compiler separate
     # from CC, which intentionally targets arm64-apple-ios.
-    local host_cc
-    host_cc="$(xcrun --sdk macosx --find clang)" || fail "qemu host compiler" "$log"
-    [ -x "$host_cc" ] || fail "qemu host compiler" "$log"
-    echo "[host compiler] $host_cc"
+    local host_cc host_cxx
+    host_cc="$(xcrun --sdk macosx --find clang)" || fail "qemu host C compiler" "$log"
+    host_cxx="$(xcrun --sdk macosx --find clang++)" || fail "qemu host C++ compiler" "$log"
+    [ -x "$host_cc" ] || fail "qemu host C compiler" "$log"
+    [ -x "$host_cxx" ] || fail "qemu host C++ compiler" "$log"
+    echo "[host C compiler] $host_cc"
+    echo "[host C++ compiler] $host_cxx"
 
-    # QEMU's configure-generated native file is not being applied by this
-    # UTM-pinned configure build. Force Meson to load an explicit build-machine
-    # compiler file; the cross file continues to target arm64-apple-ios.
+    # QEMU builds host-side code generators while cross-compiling its iOS
+    # emulator. Use an absolute native-file path so QEMU configure cannot
+    # resolve a relative file against a different working directory.
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
-    # Meson machine files use INI-style single-quoted strings. JSON-style
-    # double quotes are rejected by Meson 1.5 before QEMU configuration starts.
-    printf "[binaries]\nc = ['%s']\n" "$host_cc" > "$dir/_husk_build/husk-native.meson"
-    grep -Fq "c = ['$host_cc']" "$dir/_husk_build/husk-native.meson" || \
-        fail "qemu native compiler file generation" "$log"
+    local native_file="$HUSK_ROOT/build/ios-arm64/qemu-native.meson"
+    printf "[binaries]\\nc = ['%s']\\ncpp = ['%s']\\n" "$host_cc" "$host_cxx" > "$native_file"
+    grep -Fq "c = ['$host_cc']" "$native_file" || \\
+        fail "qemu native C compiler file generation" "$log"
+    grep -Fq "cpp = ['$host_cxx']" "$native_file" || \\
+        fail "qemu native C++ compiler file generation" "$log"
+    echo "[native Meson file] $native_file"
+    cat "$native_file"
 
-    python3 - "$dir/configure" <<'PY'
-import pathlib, sys
+    python3 - "$dir/configure" "$native_file" <<'PY'
+import pathlib, shlex, sys
 p = pathlib.Path(sys.argv[1])
+native_file = pathlib.Path(sys.argv[2]).resolve()
 s = p.read_text()
 old = 'NINJA=$ninja $meson setup "$@" "$PWD" "$source_path"'
-new = 'NINJA=$ninja $meson setup "$@" --native-file husk-native.meson "$PWD" "$source_path"'
-if "husk-native.meson" not in s:
+new = 'NINJA=$ninja $meson setup "$@" --native-file ' + shlex.quote(str(native_file)) + ' "$PWD" "$source_path"'
+if "qemu-native.meson" not in s:
     if old not in s:
         raise SystemExit("QEMU configure Meson setup anchor not found; refusing an unverified patch")
     s = s.replace(old, new, 1)
     p.write_text(s)
-if "husk-native.meson" not in s:
-    raise SystemExit("QEMU configure native-file injection verification failed")
+if str(native_file) not in s:
+    raise SystemExit("QEMU configure absolute native-file injection verification failed")
 PY
-    grep -n -A2 -B2 'husk-native.meson' "$dir/configure" || fail "qemu native compiler configuration" "$log"
+    grep -n -A2 -B2 'qemu-native.meson' "$dir/configure" || fail "qemu native compiler configuration" "$log"
 
     banner "building qemu (this is the long one)"
     ( cd "$dir/_husk_build" \
