@@ -181,10 +181,100 @@ stage_qemu() {
     # UTM-pinned configure build. Force Meson to load an explicit build-machine
     # compiler file; the cross file continues to target arm64-apple-ios.
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
-    cat > "$dir/_husk_build/husk-native.meson" <<EOF
-[binaries]
-c = ["$host_cc"]
-EOF
+    # Meson machine files use INI-style single-quoted strings. JSON-style
+    # double quotes are rejected by Meson 1.5 before QEMU configuration starts.
+    case "$host_cc" in
+        *"'"*|*
+    python3 - "$dir/configure" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = 'NINJA=$ninja $meson setup "$@" "$PWD" "$source_path"'
+new = 'NINJA=$ninja $meson setup "$@" --native-file husk-native.meson "$PWD" "$source_path"'
+if "husk-native.meson" not in s:
+    if old not in s:
+        raise SystemExit("QEMU configure Meson setup anchor not found; refusing an unverified patch")
+    s = s.replace(old, new, 1)
+    p.write_text(s)
+if "husk-native.meson" not in s:
+    raise SystemExit("QEMU configure native-file injection verification failed")
+PY
+    grep -n -A2 -B2 'husk-native.meson' "$dir/configure" || fail "qemu native compiler configuration" "$log"
+
+    banner "building qemu (this is the long one)"
+    ( cd "$dir/_husk_build" \
+      && ../configure \
+            --host-cc="$host_cc" \
+            --prefix="$PREFIX" \
+            --cross-prefix="" \
+            --target-list=aarch64-softmmu \
+            --enable-shared-lib \
+            --with-coroutine=libucontext \
+            --enable-slirp \
+            --disable-cocoa --disable-sdl --disable-gtk --disable-coreaudio \
+            --disable-vnc --disable-spice \
+            --enable-opengl --enable-virglrenderer \
+            --disable-curses --disable-curl --disable-libusb --disable-usb-redir \
+            --disable-tpm --disable-docs --disable-guest-agent --disable-tools \
+            --disable-hvf --disable-vde --disable-brlapi --disable-libssh \
+            --disable-bzip2 --disable-snappy --disable-lzo --disable-gnutls \
+            --disable-png --disable-vte --disable-zstd \
+            --disable-nettle --disable-gcrypt --disable-auth-pam \
+            --disable-install-blobs --disable-sparse --disable-debug-info \
+            --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS" \
+      && make -j"$NCPU" ) > "$log" 2>&1 || fail qemu "$log"
+    husk_stage_dylib
+    mark_stage qemu
+}
+
+# Incremental QEMU rebuild: keeps the existing build dir but re-runs ninja under
+# the full cross environment. Meson will reconfigure itself if meson.build changed,
+# and it MUST see our PKG_CONFIG_LIBDIR when it does -- reconfiguring with the host
+# environment silently re-detects Homebrew's macOS libraries and the link then fails
+# with "building for 'iOS', but linking in dylib built for 'macOS'".
+stage_qemurebuild() {
+    local dir="$SRC/qemu-10.0.12-utm"
+    local log="$LOGS/qemu-rebuild.log"
+    banner "rebuilding qemu (incremental)"
+    ( cd "$dir/_husk_build" && ninja libqemu-aarch64-softmmu.dylib ) > "$log" 2>&1 \
+        || fail qemu-rebuild "$log"
+    echo "[ok  ] $(ls -lh "$dir/_husk_build/libqemu-aarch64-softmmu.dylib" | awk '{print $5}')"
+    husk_stage_dylib
+}
+
+# Copy the built dylib somewhere stable. The Xcode project points here, not into
+# QEMU's meson build directory, so regenerating or relocating that build does not
+# break the app target.
+husk_stage_dylib() {
+    local src="$SRC/qemu-10.0.12-utm/_husk_build/libqemu-aarch64-softmmu.dylib"
+    [ -f "$src" ] || return 0
+    mkdir -p "$PREFIX/../lib"
+    cp "$src" "$PREFIX/../lib/"
+    echo "[stage] $(cd "$PREFIX/../lib" && pwd)/libqemu-aarch64-softmmu.dylib"
+}
+
+STAGES=("$@")
+[ ${#STAGES[@]} -eq 0 ] && STAGES=(libffi glib pixman libucontext libslirp qemu)
+
+echo "HUSK build: PREFIX=$PREFIX"
+echo "            SDK=$SDKROOT ($SDKVERSION), min=$SDKMINVER, ncpu=$NCPU"
+for s in "${STAGES[@]}"; do
+    case "$s" in
+        libffi|glib|pixman|libucontext|libslirp|qemu|qemurebuild) ;;
+        *) echo "unknown build stage: $s" >&2; exit 2 ;;
+    esac
+    "stage_$s"
+done
+banner "build complete"
+ls -la "$PREFIX/lib" 2>/dev/null | head -20
+\n'*)
+            echo "unsupported character in native compiler path: $host_cc" >&2
+            fail "qemu native compiler path" "$log"
+            ;;
+    esac
+    printf "[binaries]\nc = ['%s']\n" "$host_cc" > "$dir/_husk_build/husk-native.meson"
+    grep -Fq "c = ['$host_cc']" "$dir/_husk_build/husk-native.meson" || \
+        fail "qemu native compiler file generation" "$log"
     python3 - "$dir/configure" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
