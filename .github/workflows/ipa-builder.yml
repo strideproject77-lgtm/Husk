@@ -85,6 +85,7 @@ jobs:
           set -Eeuo pipefail
           bash -n scripts/fetch_ps4_sources.sh
           bash -n scripts/build_ps4_ios.sh
+          bash -n scripts/build_ios.sh
           bash -n scripts/fetch_android_system_image.sh
           bash -n scripts/fetch_java_toolchain.sh
           bash -n scripts/build_android_system.sh
