@@ -86,14 +86,20 @@ APP="$DD/Build/Products/Release-iphoneos/Husk.app"
 # The Java runtime in the app must be the one just built (build_java_runtime.sh): copied again here, and checked, so an IPA can
 # never carry an older one -- which looks exactly like Java fixes that did not work.
 JRT="$HUSK_ROOT/build/java-runtime"
-if [ -f "$JRT/husk-framework.dex" ]; then
-    rsync -a --delete "$JRT/" "$APP/java-runtime/"
-    if ! cmp -s "$JRT/husk-framework.dex" "$APP/java-runtime/husk-framework.dex"; then
-        echo "the app's Java framework is not build/java-runtime's; refusing to package" >&2
-        exit 1
-    fi
-    echo "==> java runtime: $(stat -f '%z bytes, %Sm' "$JRT/husk-framework.dex")"
-fi
+[ -s "$JRT/husk-framework.dex" ] && [ -s "$JRT/husk-framework-core.dex" ] || {
+    echo "Java runtime DEX files are missing; refusing to package a partial app" >&2
+    exit 1
+}
+rsync -a --delete "$JRT/" "$APP/java-runtime/"
+for required in "$JRT/husk-framework.dex" "$JRT/husk-framework-core.dex" "$JRT/framework-res.apk" \
+                "$JRT/org.apache.http.legacy.jar" "$APP/java-runtime/husk-framework.dex"; do
+    [ -s "$required" ] || { echo "missing required Java runtime asset: $required" >&2; exit 1; }
+done
+cmp -s "$JRT/husk-framework.dex" "$APP/java-runtime/husk-framework.dex" || {
+    echo "the app's Java framework is not build/java-runtime's; refusing to package" >&2
+    exit 1
+}
+echo "==> Java runtime: $(stat -f '%z bytes, %Sm' "$JRT/husk-framework.dex")"
 [ -d "$APP" ] || { echo "no app bundle at $APP" >&2; exit 1; }
 # Do not copy build/aot/*.dylib into the IPA. Those are converted Android game
 # libraries from local testing; shipping them is distributing the game.
@@ -174,6 +180,20 @@ for f in "$APP/PlugIns/HuskJITHelper.appex/HuskJITHelper" \
         rc=1
     else
         printf "  ok       %-28s %s\n" "$(basename "$f")" "${f#$APP/}"
+    fi
+done
+
+for directory in "$APP/android-system/fonts" "$APP/android-system/cacerts"; do
+    if [ ! -d "$directory" ] || [ -z "$(find "$directory" -type f -print -quit)" ]; then
+        echo "  MISSING  Android system assets: $directory" >&2
+        rc=1
+    fi
+done
+for file in "$APP/java-runtime/husk-framework.dex" "$APP/java-runtime/husk-framework-core.dex" \
+            "$APP/java-runtime/framework-res.apk" "$APP/java-runtime/org.apache.http.legacy.jar"; do
+    if [ ! -s "$file" ]; then
+        echo "  MISSING  Java runtime asset: $file" >&2
+        rc=1
     fi
 done
 

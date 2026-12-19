@@ -50,6 +50,7 @@ jobs:
           path: |
             third_party/sources
             third_party/build
+            third_party/tools
             build/ios-arm64
             guests/phase0
             src/rppairing-ios/target
@@ -60,7 +61,7 @@ jobs:
       - name: Install Husk native build dependencies
         run: |
           set -Eeuo pipefail
-          brew install meson ninja pkg-config cmake xcodegen qemu nasm autoconf automake libtool gettext
+          brew install meson ninja pkg-config cmake xcodegen qemu e2fsprogs nasm autoconf automake libtool gettext
           command -v meson
           command -v ninja
           command -v pkg-config
@@ -69,6 +70,7 @@ jobs:
           command -v qemu-img
           command -v java
           command -v javac
+          command -v gpt
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           rustc --version

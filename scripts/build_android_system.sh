@@ -1,73 +1,160 @@
 #!/bin/bash
-# The few files of Android's /system that apps on the translation layer read directly, taken from the Lineage image the Android
-# guest boots, into build/android-system (bundled as the app's android-system resource folder):
-#
-#   cacerts/      the trusted root certificates (one PEM per CA, named by subject hash), from the Conscrypt module
-#   fonts/        the system fonts, without the Chinese/Japanese/Korean ones (58 MB of the 82)
-#   etc/          fonts.xml and font_fallback.xml, the list text engines read to find a typeface
-#
-#   scripts/build_android_system.sh <lineage vda.qcow2 | vda.raw>
-#
-# Needs qemu-img and e2fsprogs' debugfs (Homebrew). The image is the one GuestImage.swift downloads (releases/lineage-v2).
+# Extract Android fonts, CA roots, APEX modules and framework resources from Lineage.
+# Build Husk's Java runtime from those exact system-image inputs.
 set -euo pipefail
-
 HUSK_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-IMG="${1:?usage: build_android_system.sh <vda.qcow2|vda.raw>}"
+if [ "$#" -ne 1 ]; then
+    echo "usage: build_android_system.sh <vda.qcow2|vda.raw>" >&2
+    exit 2
+fi
+IMG="$1"
 OUT="$HUSK_ROOT/build/android-system"
-DEBUGFS="$(command -v debugfs || echo /opt/homebrew/opt/e2fsprogs/sbin/debugfs)"
+APEX_OUT="$OUT/apex"
+FRAMEWORK_OUT="$OUT/framework"
+DEBUGFS="$(command -v debugfs || true)"
+if [ -z "$DEBUGFS" ]; then
+    for candidate in /opt/homebrew/opt/e2fsprogs/sbin/debugfs /usr/local/opt/e2fsprogs/sbin/debugfs; do
+        if [ -x "$candidate" ]; then DEBUGFS="$candidate"; break; fi
+    done
+fi
+[ -s "$IMG" ] || { echo "Lineage image is missing or empty: $IMG" >&2; exit 1; }
+command -v qemu-img >/dev/null || { echo "qemu-img is required" >&2; exit 1; }
+command -v gpt >/dev/null || { echo "gpt is required" >&2; exit 1; }
+[ -n "$DEBUGFS" ] && [ -x "$DEBUGFS" ] || { echo "debugfs is required; install e2fsprogs" >&2; exit 1; }
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-
 RAW="$IMG"
-case "$IMG" in *.qcow2) echo "==> converting the image"; qemu-img convert -O raw "$IMG" "$WORK/vda.raw"; RAW="$WORK/vda.raw" ;; esac
+case "$IMG" in
+    *.qcow2)
+        echo "==> converting Lineage image to raw"
+        qemu-img convert -p -O raw "$IMG" "$WORK/vda.raw"
+        RAW="$WORK/vda.raw"
+        ;;
+esac
 
-# The super partition (the second one) holds system: unpack its logical partitions' extents.
-echo "==> unpacking the super partition"
-python3 - "$RAW" "$WORK" <<'EOF'
-import struct, subprocess, sys
+echo "==> extracting Android system partition"
+python3 - "$RAW" "$WORK" <<'PY'
+import os, struct, subprocess, sys
 raw, work = sys.argv[1], sys.argv[2]
-out = subprocess.run(['gpt', '-r', 'show', raw], capture_output=True, text=True).stdout
-start = [int(l.split()[0]) for l in out.splitlines() if l.split()[2:4] == ['2', 'GPT']][0]
+result = subprocess.run(["gpt", "-r", "show", raw], capture_output=True, text=True, check=True)
+start = None
+for line in result.stdout.splitlines():
+    fields = line.split()
+    if len(fields) >= 4 and fields[2:4] == ["2", "GPT"]:
+        start = int(fields[0])
+        break
+if start is None:
+    raise SystemExit("GPT partition 2 (super) not found")
 base = start * 512
-f = open(raw, 'rb')
-f.seek(base + 12288); h = f.read(256)
-magic, _, _, hsize = struct.unpack_from('<IHHI', h, 0)
-assert magic == 0x414C5030, 'no logical partition metadata'
-o = 12 + 32; tsize = struct.unpack_from('<I', h, o)[0]; o += 4 + 32
-descs = [struct.unpack_from('<III', h, o + 12 * i) for i in range(4)]
-f.seek(base + 12288 + hsize); T = f.read(tsize)
-(po, pn, ps), (eo, en, es) = descs[0], descs[1]
-ext = [struct.unpack_from('<QIQI', T, eo + es * i) for i in range(en)]
-for i in range(pn):
-    e = T[po + ps * i:po + ps * (i + 1)]
-    name = e[:36].split(b'\0')[0].decode(); _, fi, ne, _ = struct.unpack_from('<IIII', e, 36)
-    if name != 'system': continue
-    with open(work + '/system.img', 'wb') as w:
-        for j in range(fi, fi + ne):
-            nsec, _, data, _ = ext[j]
-            f.seek(base + data * 512); left = nsec * 512
-            while left:
-                b = f.read(min(left, 64 << 20)); w.write(b); left -= len(b)
-EOF
+with open(raw, "rb") as image:
+    image.seek(base + 12288)
+    header = image.read(256)
+    if len(header) < 256:
+        raise SystemExit("truncated Android super metadata header")
+    magic, _, _, header_size = struct.unpack_from("<IHHI", header, 0)
+    if magic != 0x414C5030:
+        raise SystemExit("unexpected Android super metadata magic")
+    offset = 12 + 32
+    table_size = struct.unpack_from("<I", header, offset)[0]
+    offset += 4 + 32
+    descriptors = [struct.unpack_from("<III", header, offset + 12 * i) for i in range(4)]
+    image.seek(base + 12288 + header_size)
+    tables = image.read(table_size)
+    if len(tables) != table_size:
+        raise SystemExit("truncated Android super metadata tables")
+    (part_offset, part_count, part_size), (extent_offset, extent_count, extent_size) = descriptors[:2]
+    extents = [struct.unpack_from("<QIQI", tables, extent_offset + extent_size * i)
+               for i in range(extent_count)]
+    found = False
+    for index in range(part_count):
+        entry = tables[part_offset + part_size * index:part_offset + part_size * (index + 1)]
+        name = entry[:36].split(b"\0")[0].decode("utf-8", "replace")
+        _, first_extent, num_extents, _ = struct.unpack_from("<IIII", entry, 36)
+        if name != "system":
+            continue
+        found = True
+        target = os.path.join(work, "system.img")
+        with open(target, "wb") as output:
+            for extent_index in range(first_extent, first_extent + num_extents):
+                sectors, _, data_sector, _ = extents[extent_index]
+                image.seek(base + data_sector * 512)
+                remaining = sectors * 512
+                while remaining:
+                    block = image.read(min(remaining, 64 << 20))
+                    if not block:
+                        raise SystemExit("truncated system partition extent")
+                    output.write(block)
+                    remaining -= len(block)
+        if os.path.getsize(target) == 0:
+            raise SystemExit("system partition extracted empty")
+        break
+    if not found:
+        raise SystemExit("system logical partition not found in super metadata")
+PY
 
-rm -rf "$OUT"; mkdir -p "$OUT/etc" "$WORK/dump"
-echo "==> fonts"
-"$DEBUGFS" -R "rdump /system/fonts $WORK/dump" "$WORK/system.img" 2>/dev/null || true
-mkdir -p "$OUT/fonts"
+rm -rf "$OUT"
+mkdir -p "$OUT/etc" "$OUT/fonts" "$OUT/cacerts" "$APEX_OUT" "$FRAMEWORK_OUT" "$WORK/dump"
+echo "==> extracting system fonts"
+"$DEBUGFS" -R "rdump /system/fonts $WORK/dump" "$WORK/system.img" >/dev/null
+[ -d "$WORK/dump/fonts" ] || { echo "Lineage system image has no fonts directory" >&2; exit 1; }
 find "$WORK/dump/fonts" -type f ! -name '*CJK*' -size +100c -exec cp {} "$OUT/fonts/" \;
-for x in fonts.xml font_fallback.xml; do "$DEBUGFS" -R "dump /system/etc/$x $OUT/etc/$x" "$WORK/system.img" 2>/dev/null; done
+for file in fonts.xml font_fallback.xml; do
+    "$DEBUGFS" -R "dump /system/etc/$file $OUT/etc/$file" "$WORK/system.img" >/dev/null 2>&1
+    [ -s "$OUT/etc/$file" ] || { echo "missing font config: $file" >&2; exit 1; }
+done
+[ -n "$(find "$OUT/fonts" -type f -print -quit)" ] || { echo "no usable system fonts extracted" >&2; exit 1; }
 
-echo "==> certificates"
-"$DEBUGFS" -R "dump /system/apex/com.android.conscrypt.capex $WORK/conscrypt.capex" "$WORK/system.img" 2>/dev/null
-python3 - "$WORK" <<'EOF'
-import sys, zipfile
-w = sys.argv[1]
-z = zipfile.ZipFile(w + '/conscrypt.capex')
-if 'original_apex' in z.namelist(): z = zipfile.ZipFile(z.open('original_apex'))
-open(w + '/conscrypt.img', 'wb').write(z.read('apex_payload.img'))
-EOF
-mkdir -p "$WORK/apex"
-"$DEBUGFS" -R "rdump /cacerts $WORK/apex" "$WORK/conscrypt.img" 2>/dev/null || true
-mkdir -p "$OUT/cacerts" && cp "$WORK/apex/cacerts/"* "$OUT/cacerts/"
+extract_apex() {
+    local module="$1"
+    local archive="$WORK/$module.archive"
+    local payload="$WORK/$module-payload.img"
+    local destination="$APEX_OUT/$module"
+    local extension found=0
+    for extension in apex capex; do
+        if "$DEBUGFS" -R "dump /system/apex/$module.$extension $archive" "$WORK/system.img" >/dev/null 2>&1 && [ -s "$archive" ]; then
+            found=1
+            break
+        fi
+    done
+    [ "$found" -eq 1 ] || { echo "missing APEX module: $module" >&2; exit 1; }
+    python3 - "$archive" "$payload" <<'PY'
+import io, sys, zipfile
+source, destination = sys.argv[1:3]
+with zipfile.ZipFile(source) as outer:
+    if "original_apex" in outer.namelist():
+        with zipfile.ZipFile(io.BytesIO(outer.read("original_apex"))) as inner:
+            payload = inner.read("apex_payload.img")
+    else:
+        payload = outer.read("apex_payload.img")
+with open(destination, "wb") as output:
+    output.write(payload)
+PY
+    [ -s "$payload" ] || { echo "empty APEX payload: $module" >&2; exit 1; }
+    mkdir -p "$destination"
+    "$DEBUGFS" -R "rdump / $destination" "$payload" >/dev/null
+    echo "  extracted $module"
+}
+echo "==> extracting ART, ICU, tzdata and Conscrypt"
+for module in com.android.art com.android.i18n com.android.tzdata com.android.conscrypt; do
+    extract_apex "$module"
+done
+if [ -d "$APEX_OUT/com.android.conscrypt/cacerts" ]; then
+    cp "$APEX_OUT/com.android.conscrypt/cacerts/"* "$OUT/cacerts/"
+fi
+[ -n "$(find "$OUT/cacerts" -type f -print -quit)" ] || { echo "no Conscrypt CA certificates extracted" >&2; exit 1; }
+for file in framework-res.apk org.apache.http.legacy.jar; do
+    "$DEBUGFS" -R "dump /system/framework/$file $FRAMEWORK_OUT/$file" "$WORK/system.img" >/dev/null 2>&1
+    [ -s "$FRAMEWORK_OUT/$file" ] || { echo "missing Android framework file: $file" >&2; exit 1; }
+done
 
-echo "==> $OUT: $(ls "$OUT/fonts" | wc -l | tr -d ' ') fonts, $(ls "$OUT/cacerts" | wc -l | tr -d ' ') certificates ($(du -sh "$OUT" | cut -f1))"
+JDK="$(printenv HUSK_JDK || printenv JAVA_HOME || true)"
+D8="$(printenv HUSK_D8 || echo "$HUSK_ROOT/third_party/tools/r8-8.5.35.jar")"
+[ -n "$JDK" ] && [ -x "$JDK/bin/javac" ] || { echo "JDK 17 is required; set JAVA_HOME" >&2; exit 1; }
+[ -s "$D8" ] || { echo "R8/D8 missing; run scripts/fetch_java_toolchain.sh" >&2; exit 1; }
+echo "==> building Java framework/runtime"
+ANDROID_APEX_ROOT="$APEX_OUT" HTTP_LEGACY="$FRAMEWORK_OUT/org.apache.http.legacy.jar" \
+FRAMEWORK_RES="$FRAMEWORK_OUT/framework-res.apk" HUSK_JDK="$JDK" HUSK_D8="$D8" \
+    "$HUSK_ROOT/scripts/build_java_runtime.sh" "$APEX_OUT"
+echo "==> Android assets: $(find "$OUT/fonts" -type f | wc -l | tr -d ' ') fonts, $(find "$OUT/cacerts" -type f | wc -l | tr -d ' ') CA certificates"
+echo "==> Java runtime: $(du -sh "$HUSK_ROOT/build/java-runtime" | cut -f1)"

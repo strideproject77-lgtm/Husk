@@ -13,6 +13,9 @@ step() { printf '\n\033[1;34m##### %s\033[0m\n' "$*"; }
 step "fetch sources"
 ./scripts/fetch_sources.sh
 
+step "Java framework toolchain"
+./scripts/fetch_java_toolchain.sh
+
 step "dependencies: libffi glib pixman libucontext libslirp"
 ./scripts/build_ios.sh libffi glib pixman libucontext libslirp
 
@@ -56,6 +59,13 @@ step "PS4 source dependencies"
 
 step "PS4 console module"
 ./scripts/build_ps4_ios.sh
+
+step "Lineage system image"
+./scripts/fetch_android_system_image.sh
+
+step "Android system resources and Java runtime"
+LINEAGE_VERSION="$(printenv HUSK_LINEAGE_IMAGE_VERSION || echo v12)"
+./scripts/build_android_system.sh "$HUSK_ROOT/third_party/sources/vda-$LINEAGE_VERSION.qcow2"
 
 step "on-device pairing (Rust)"
 ./scripts/build_rppairing_ios.sh

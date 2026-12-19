@@ -41,7 +41,7 @@ mkdir -p "$OUT/com.android.tzdata"
 cp -R "$APEX/com.android.tzdata/etc" "$OUT/com.android.tzdata/"
 copy com.android.conscrypt/javalib/conscrypt.jar
 for l in libjavacrypto libcrypto libssl; do copy "com.android.conscrypt/lib64/$l.so"; done
-"$R/src/java-framework/build.sh" "$OUT/husk-framework.dex"
+HUSK_JDK="$JDK" HUSK_D8="$D8" "$R/src/java-framework/build.sh" "$OUT/husk-framework.dex"
 cp "$HTTP_LEGACY" "$OUT/org.apache.http.legacy.jar"
 python3 "$R/tools/strip_framework_res.py" "$FRAMEWORK_RES" "$OUT/framework-res.apk"
 if [ "${HUSK_AOSP:-0}" != "0" ]; then

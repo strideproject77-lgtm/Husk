@@ -207,20 +207,28 @@ targets:
           # The parts of Android's /system that apps on the translation layer read directly: CA certificates and the system
           # fonts (scripts/build_android_system.sh makes them from the Lineage image). Flutter apps need both.
           SYS="$SRCROOT/../../build/android-system"
-          if [ -d "$SYS/fonts" ]; then
-            rsync -a --delete "$SYS/" "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/android-system/"
-          else
-            echo "warning: build/android-system missing (scripts/build_android_system.sh): Flutter apps will have no system fonts" >&2
-          fi
+          [ -d "$SYS/fonts" ] && [ -d "$SYS/cacerts" ] || {
+            echo "error: Android fonts/CA assets are missing; run scripts/build_android_system.sh" >&2
+            exit 1
+          }
+          [ -n "$(find "$SYS/fonts" -type f -print -quit)" ] && [ -n "$(find "$SYS/cacerts" -type f -print -quit)" ] || {
+            echo "error: Android font/CA asset directories are empty" >&2
+            exit 1
+          }
+          rsync -a --delete "$SYS/" "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/android-system/"
 
-          # Husk's Dalvik runtime for Java apps (libGDX games and the like): libcore, ICU and Husk's Java framework
-          # (scripts/build_java_runtime.sh). ELF libraries and jars, so resources, not code the app links.
+          # Java apps require the runtime built from the same Lineage system image.
           JRT="$SRCROOT/../../build/java-runtime"
-          if [ -f "$JRT/husk-framework.dex" ]; then
-            rsync -a --delete "$JRT/" "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/java-runtime/"
-          else
-            echo "warning: build/java-runtime missing (scripts/build_java_runtime.sh): Java apps will not start" >&2
-          fi
+          [ -s "$JRT/husk-framework.dex" ] && [ -s "$JRT/husk-framework-core.dex" ] || {
+            echo "error: Java runtime DEX files are missing; run scripts/build_android_system.sh" >&2
+            exit 1
+          }
+          [ -s "$JRT/framework-res.apk" ] && [ -s "$JRT/org.apache.http.legacy.jar" ] || {
+            echo "error: Android framework resources are missing from build/java-runtime" >&2
+            exit 1
+          }
+          rsync -a --delete "$JRT/" "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/java-runtime/"
+
         # Every build: the Java runtime it copies changes without Xcode knowing (it has outputs and no inputs, so dependency
         # analysis skipped it once they existed, and IPAs shipped a day-old runtime).
         basedOnDependencyAnalysis: false

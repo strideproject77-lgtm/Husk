@@ -1,11 +1,17 @@
 #!/bin/bash
 # build.sh <out.dex> -- Husk's Java framework (android.* for apps run on Husk's Dalvik runtime): javac, then d8.
-set -e
+set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-JDK="${HUSK_JDK:-/Volumes/GTAV/husk2/tools-dl/jdk/Contents/Home}"
-D8="${HUSK_D8:-/Volumes/GTAV/husk2/tools-dl/r8.jar}"   # R8 8.5+: the d8 in build-tools 34 crashes on these classes
+JDK="$(printenv HUSK_JDK || printenv JAVA_HOME || true)"
+D8="$(printenv HUSK_D8 || true)"
 OUT="${1:-$HERE/../../build/husk-framework.dex}"
+[ -n "$JDK" ] && [ -x "$JDK/bin/javac" ] && [ -x "$JDK/bin/java" ] && [ -x "$JDK/bin/jar" ] || {
+    echo "JDK 17 is required; set JAVA_HOME" >&2
+    exit 1
+}
+[ -s "$D8" ] || { echo "set HUSK_D8 to a valid R8 8.5+ jar" >&2; exit 1; }
 TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 python3 "$HERE/gen/gles20.py" "$HERE/src/android/opengl" "$HERE/../translation-layer-next/husk-tl-dvm-gles20.c" >/dev/null
 # libcore's own classes that javac's JDK does not have (org.xmlpull): compiled to build against, not put in the dex
 "$JDK/bin/javac" -nowarn --release 8 -encoding UTF-8 -d "$TMP/stubs" $(find "$HERE/stubs" -name '*.java')
