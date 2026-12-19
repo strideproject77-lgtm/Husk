@@ -185,7 +185,7 @@ stage_qemu() {
     # resolve a relative file against a different working directory.
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
     local native_file="$HUSK_ROOT/build/ios-arm64/qemu-native.meson"
-    printf "[binaries]\\nc = ['%s']\\ncpp = ['%s']\\n" "$host_cc" "$host_cxx" > "$native_file"
+    printf '%s\n' "[binaries]" "c = ['$host_cc']" "cpp = ['$host_cxx']" > "$native_file"
     grep -Fq "c = ['$host_cc']" "$native_file" || \\
         fail "qemu native C compiler file generation" "$log"
     grep -Fq "cpp = ['$host_cxx']" "$native_file" || \\
