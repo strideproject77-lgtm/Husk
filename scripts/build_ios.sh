@@ -169,10 +169,19 @@ stage_qemu() {
     grep -q 'needs_exe_wrapper = true' "$dir/configure" || \
         sed -i '' 's|^  echo "\[properties\]" >> \$cross$|&\
   echo "needs_exe_wrapper = true" >> $cross|' "$dir/configure"
+    # QEMU builds small code generators for the build machine while cross-
+    # compiling the emulator for iOS. Keep the native macOS compiler separate
+    # from CC, which intentionally targets arm64-apple-ios.
+    local host_cc
+    host_cc="$(xcrun --sdk macosx --find clang)" || fail "qemu host compiler" "$log"
+    [ -x "$host_cc" ] || fail "qemu host compiler" "$log"
+    echo "[host compiler] $host_cc"
+
     banner "building qemu (this is the long one)"
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
     ( cd "$dir/_husk_build" \
       && ../configure \
+            --host-cc="$host_cc" \
             --prefix="$PREFIX" \
             --cross-prefix="" \
             --target-list=aarch64-softmmu \
