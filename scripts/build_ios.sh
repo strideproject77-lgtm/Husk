@@ -200,21 +200,35 @@ import pathlib, shlex, sys
 p = pathlib.Path(sys.argv[1])
 native_file = pathlib.Path(sys.argv[2]).resolve()
 s = p.read_text()
+
+# QEMU already generates config-meson.native from --host-cc. Do not pass
+# that second machine file: use one authoritative absolute native file so
+# Meson cannot select/merge an unintended build-machine compiler definition.
+generated_native = '    meson_option_add --native-file\n    meson_option_add config-meson.native\n'
+if generated_native not in s:
+    raise SystemExit("QEMU generated native-file option block not found; refusing an unverified patch")
+s = s.replace(generated_native,
+              '    # Husk supplies the single authoritative build-machine file below.\n',
+              1)
+
 old = 'NINJA=$ninja $meson setup "$@" "$PWD" "$source_path"'
-new = 'NINJA=$ninja $meson setup "$@" --native-file ' + shlex.quote(str(native_file)) + ' "$PWD" "$source_path"'
-if "qemu-native.meson" not in s:
-    if old not in s:
-        raise SystemExit("QEMU configure Meson setup anchor not found; refusing an unverified patch")
-    s = s.replace(old, new, 1)
-    p.write_text(s)
+new = 'NINJA=$ninja $meson setup --native-file ' + shlex.quote(str(native_file)) + ' "$@" "$PWD" "$source_path"'
+if old not in s:
+    raise SystemExit("QEMU configure Meson setup anchor not found; refusing an unverified patch")
+s = s.replace(old, new, 1)
+if s.count('NINJA=$ninja $meson setup --native-file ') != 1:
+    raise SystemExit("QEMU Meson setup does not have exactly one authoritative native file")
 if str(native_file) not in s:
     raise SystemExit("QEMU configure absolute native-file injection verification failed")
+p.write_text(s)
 PY
     grep -n -A2 -B2 'qemu-native.meson' "$dir/configure" || fail "qemu native compiler configuration" "$log"
 
     banner "building qemu (this is the long one)"
-    ( cd "$dir/_husk_build" \
-      && ../configure \
+    (
+      cd "$dir/_husk_build"
+      trap 'status=$?; echo "=== QEMU Meson command line ==="; if [ -f meson-private/cmd_line.txt ]; then cat meson-private/cmd_line.txt; else echo "meson-private/cmd_line.txt not generated"; fi; echo "=== QEMU Meson configure log (last 240 lines) ==="; if [ -f meson-logs/meson-log.txt ]; then tail -n 240 meson-logs/meson-log.txt; else echo "meson-logs/meson-log.txt not generated"; fi; exit "$status"' EXIT
+      ../configure \
             --host-cc="$host_cc" \
             --prefix="$PREFIX" \
             --cross-prefix="" \
@@ -232,8 +246,12 @@ PY
             --disable-png --disable-vte --disable-zstd \
             --disable-nettle --disable-gcrypt --disable-auth-pam \
             --disable-install-blobs --disable-sparse --disable-debug-info \
-            --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS" \
-      && make -j"$NCPU" ) > "$log" 2>&1 || fail qemu "$log"
+            --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS"
+      echo "=== Meson accepted build-machine compiler ==="
+      grep -E 'C compiler for the build machine|Compiler for language c for the build machine' meson-logs/meson-log.txt
+      grep -Fq "$host_cc" meson-private/cmd_line.txt
+      make -j"$NCPU"
+    ) > "$log" 2>&1 || fail qemu "$log"
     husk_stage_dylib
     mark_stage qemu
 }
