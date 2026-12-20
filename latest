@@ -1,0 +1,390 @@
+
+========== build.log ==========
+Project: Husk
+Repository: strideproject77-lgtm/Husk
+Branch: main
+Commit: 898256175513cedc1d3d17582a8f467f418f89c8
+Runner: Darwin sat12-bq167-35db465a-ec49-4822-b6cb-079af09ac55d-FED1CF14C7BB.local 25.6.0 Darwin Kernel Version 25.6.0: Mon Oct 12 00:39:04 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_VMAPPLE arm64
+Xcode: Xcode 26.6 Build version 17F113 
+info: component rust-std for target aarch64-apple-ios is up to date
+stable-aarch64-apple-darwin (default)
+
+[1;34m##### fetch sources[0m
+[get ] libffi-3.5.0.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+100 1387k  100 1387k    0     0  4682k      0 --:--:-- --:--:-- --:--:-- 4682k
+100 1387k  100 1387k    0     0  4681k      0 --:--:-- --:--:-- --:--:--     0
+[get ] libiconv-1.16.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:04 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:05 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:06 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:07 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:08 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:10 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:11 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:12 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:13 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:14 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:15 --:--:--     0
+100 5045k  100 5045k    0     0   324k      0  0:00:15  0:00:15 --:--:-- 1113k
+[get ] gettext-0.22.5.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+100 25.6M  100 25.6M    0     0  6045k      0  0:00:04  0:00:04 --:--:-- 6045k
+[get ] glib-2.83.0.tar.xz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+100 5464k  100 5464k    0     0  7523k      0 --:--:-- --:--:-- --:--:-- 7516k
+[get ] pixman-0.38.0.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+ 20  870k   20  179k    0     0   559k      0  0:00:01 --:--:--  0:00:01  557k
+100  870k  100  870k    0     0  1870k      0 --:--:-- --:--:-- --:--:-- 1867k
+[get ] libslirp-v4.9.1.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+100  169k  100  169k    0     0   710k      0 --:--:-- --:--:-- --:--:--  710k
+[get ] qemu-10.0.12-utm.tar.xz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+ 30  136M   30 42.0M    0     0  82.1M      0  0:00:01 --:--:--  0:00:01 82.1M
+100  136M  100  136M    0     0   118M      0  0:00:01  0:00:01 --:--:--  146M
+[tar ] libffi-3.5.0.tar.gz
+[tar ] libiconv-1.16.tar.gz
+[tar ] gettext-0.22.5.tar.gz
+[tar ] glib-2.83.0.tar.xz
+[tar ] pixman-0.38.0.tar.gz
+[tar ] libslirp-v4.9.1.tar.gz
+[tar ] qemu-10.0.12-utm.tar.xz
+[git ] libucontext
+--- result rc=0 ---
+gettext-0.22.5
+glib-2.83.0
+libffi-3.5.0
+libiconv-1.16
+libslirp-v4.9.1
+libucontext
+pixman-0.38.0
+qemu-10.0.12-utm
+
+[1;34m##### Java framework toolchain[0m
+[get ] R8/D8 8.5.35
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+100 15.9M  100 15.9M    0     0  59.7M      0 --:--:-- --:--:-- --:--:-- 59.8M
+[ok  ] /Users/runner/work/Husk/Husk/third_party/tools/r8-8.5.35.jar
+
+[1;34m##### dependencies: libffi glib pixman libucontext libslirp[0m
+HUSK build: PREFIX=/Users/runner/work/Husk/Husk/build/ios-arm64/sysroot
+            SDK=/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk (26.5), min=15.5, ncpu=3
+
+[0;32m=== building libffi-3.5.0 (autotools) ===[0m
+
+[0;32m=== building glib-2.83.0 (meson) ===[0m
+[patch] pixman-0.38.0 <- pixman-0.38.0.patch
+
+[0;32m=== building pixman-0.38.0 (autotools) ===[0m
+
+[0;32m=== building libucontext (meson) ===[0m
+[patch] libslirp-v4.9.1 <- libslirp-v4.9.1.patch
+
+[0;32m=== building libslirp-v4.9.1 (meson) ===[0m
+
+[0;32m=== build complete ===[0m
+total 19232
+drwxr-xr-x  22 runner  staff      704 Dec 20 06:57 .
+drwxr-xr-x   7 runner  staff      224 Dec 20 06:56 ..
+drwxr-xr-x   3 runner  staff       96 Dec 20 06:56 gio
+drwxr-xr-x   3 runner  staff       96 Dec 20 06:56 glib-2.0
+-rw-r--r--   1 runner  staff    54984 Dec 20 06:56 libffi.a
+-rwxr-xr-x   1 runner  staff      964 Dec 20 06:56 libffi.la
+-rw-r--r--   1 runner  staff  4293856 Dec 20 06:56 libgio-2.0.a
+-rw-r--r--   1 runner  staff   628752 Dec 20 06:56 libgirepository-2.0.a
+-rw-r--r--   1 runner  staff  2218672 Dec 20 06:56 libglib-2.0.a
+-rw-r--r--   1 runner  staff    15256 Dec 20 06:56 libgmodule-2.0.a
+-rw-r--r--   1 runner  staff   711632 Dec 20 06:56 libgobject-2.0.a
+-rw-r--r--   1 runner  staff     1848 Dec 20 06:56 libgthread-2.0.a
+-rw-r--r--   1 runner  staff     2896 Dec 20 06:56 libintl.a
+-rw-r--r--   1 runner  staff   357432 Dec 20 06:56 libpcre2-16.a
+-rw-r--r--   1 runner  staff   355624 Dec 20 06:56 libpcre2-32.a
+-rw-r--r--   1 runner  staff   382544 Dec 20 06:56 libpcre2-8.a
+-rw-r--r--   1 runner  staff     5088 Dec 20 06:56 libpcre2-posix.a
+-rw-r--r--   1 runner  staff   542744 Dec 20 06:57 libpixman-1.a
+-rwxr-xr-x   1 runner  staff     1008 Dec 20 06:57 libpixman-1.la
+
+[1;34m##### ANGLE (EGL/GLES over Metal)[0m
+==> sparse-cloning WebKit for its ANGLE tree
+Cloning into '/Users/runner/work/Husk/Husk/third_party/gpu/webkit'...
+==> building ANGLE for iOS arm64, pass 1 (log: /Users/runner/work/Husk/Husk/build/logs/angle-build.log)
+==> generating EGL symbol aliases
+         116 aliases
+==> pass 2, relinking with standard EGL names
+==> staged 5.1M to /Users/runner/work/Husk/Husk/build/ios-arm64/sysroot/lib
+@rpath/libANGLE-shared.dylib
+==> standard EGL entry points exported: 116
+
+[1;34m##### libepoxy + virglrenderer[0m
+==> installing PyYAML for Meson Python: /Users/runner/hostedtoolcache/Python/3.12.10/arm64/bin/python3
+Collecting PyYAML
+  Downloading pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl.metadata (2.3 kB)
+Downloading pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl (180 kB)
+Installing collected packages: PyYAML
+Successfully installed PyYAML-6.0.5
+PyYAML 6.0.5
+==> libepoxy
+    4.4M
+==> virglrenderer (render server in thread mode)
+    1.0M
+==> done; QEMU can now be configured with --enable-opengl --enable-virglrenderer
+
+[1;34m##### QEMU[0m
+HUSK build: PREFIX=/Users/runner/work/Husk/Husk/build/ios-arm64/sysroot
+            SDK=/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk (26.5), min=15.5, ncpu=3
+[patch] qemu-10.0.12-utm <- qemu-10.0.12-utm.patch
+[host C compiler] /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang
+[host C++ compiler] /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++
+[native Meson file] /Users/runner/work/Husk/Husk/build/ios-arm64/qemu-native.meson
+[binaries]
+c = ['/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang']
+cpp = ['/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++']
+1955-  test "$tcg" != enabled && meson_option_add "-Dtcg=$tcg"
+1956-  run_meson() {
+1957:    NINJA=$ninja $meson setup --native-file /Users/runner/work/Husk/Husk/build/ios-arm64/qemu-native.meson "$@" "$PWD" "$source_path"
+1958-  }
+1959-  eval run_meson $meson_options
+
+[0;32m=== building qemu (this is the long one) ===[0m
+[0;31m[FAIL] qemu (see /Users/runner/work/Husk/Husk/build/logs/qemu.log)[0m
+Build exit status: 1
+
+
+========== ci-build.log ==========
+
+[1;34m##### fetch sources[0m
+[get ] libffi-3.5.0.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+100 1387k  100 1387k    0     0  4682k      0 --:--:-- --:--:-- --:--:-- 4682k
+100 1387k  100 1387k    0     0  4681k      0 --:--:-- --:--:-- --:--:--     0
+[get ] libiconv-1.16.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:04 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:05 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:06 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:07 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:08 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:10 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:11 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:12 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:13 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:14 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:15 --:--:--     0
+100 5045k  100 5045k    0     0   324k      0  0:00:15  0:00:15 --:--:-- 1113k
+[get ] gettext-0.22.5.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0
+100 25.6M  100 25.6M    0     0  6045k      0  0:00:04  0:00:04 --:--:-- 6045k
+[get ] glib-2.83.0.tar.xz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+100 5464k  100 5464k    0     0  7523k      0 --:--:-- --:--:-- --:--:-- 7516k
+[get ] pixman-0.38.0.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+ 20  870k   20  179k    0     0   559k      0  0:00:01 --:--:--  0:00:01  557k
+100  870k  100  870k    0     0  1870k      0 --:--:-- --:--:-- --:--:-- 1867k
+[get ] libslirp-v4.9.1.tar.gz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+100  169k  100  169k    0     0   710k      0 --:--:-- --:--:-- --:--:--  710k
+[get ] qemu-10.0.12-utm.tar.xz
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+ 30  136M   30 42.0M    0     0  82.1M      0  0:00:01 --:--:--  0:00:01 82.1M
+100  136M  100  136M    0     0   118M      0  0:00:01  0:00:01 --:--:--  146M
+[tar ] libffi-3.5.0.tar.gz
+[tar ] libiconv-1.16.tar.gz
+[tar ] gettext-0.22.5.tar.gz
+[tar ] glib-2.83.0.tar.xz
+[tar ] pixman-0.38.0.tar.gz
+[tar ] libslirp-v4.9.1.tar.gz
+[tar ] qemu-10.0.12-utm.tar.xz
+[git ] libucontext
+--- result rc=0 ---
+gettext-0.22.5
+glib-2.83.0
+libffi-3.5.0
+libiconv-1.16
+libslirp-v4.9.1
+libucontext
+pixman-0.38.0
+qemu-10.0.12-utm
+
+[1;34m##### Java framework toolchain[0m
+[get ] R8/D8 8.5.35
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+100 15.9M  100 15.9M    0     0  59.7M      0 --:--:-- --:--:-- --:--:-- 59.8M
+[ok  ] /Users/runner/work/Husk/Husk/third_party/tools/r8-8.5.35.jar
+
+[1;34m##### dependencies: libffi glib pixman libucontext libslirp[0m
+HUSK build: PREFIX=/Users/runner/work/Husk/Husk/build/ios-arm64/sysroot
+            SDK=/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk (26.5), min=15.5, ncpu=3
+
+[0;32m=== building libffi-3.5.0 (autotools) ===[0m
+
+[0;32m=== building glib-2.83.0 (meson) ===[0m
+[patch] pixman-0.38.0 <- pixman-0.38.0.patch
+
+[0;32m=== building pixman-0.38.0 (autotools) ===[0m
+
+[0;32m=== building libucontext (meson) ===[0m
+[patch] libslirp-v4.9.1 <- libslirp-v4.9.1.patch
+
+[0;32m=== building libslirp-v4.9.1 (meson) ===[0m
+
+[0;32m=== build complete ===[0m
+total 19232
+drwxr-xr-x  22 runner  staff      704 Dec 20 06:57 .
+drwxr-xr-x   7 runner  staff      224 Dec 20 06:56 ..
+drwxr-xr-x   3 runner  staff       96 Dec 20 06:56 gio
+drwxr-xr-x   3 runner  staff       96 Dec 20 06:56 glib-2.0
+-rw-r--r--   1 runner  staff    54984 Dec 20 06:56 libffi.a
+-rwxr-xr-x   1 runner  staff      964 Dec 20 06:56 libffi.la
+-rw-r--r--   1 runner  staff  4293856 Dec 20 06:56 libgio-2.0.a
+-rw-r--r--   1 runner  staff   628752 Dec 20 06:56 libgirepository-2.0.a
+-rw-r--r--   1 runner  staff  2218672 Dec 20 06:56 libglib-2.0.a
+-rw-r--r--   1 runner  staff    15256 Dec 20 06:56 libgmodule-2.0.a
+-rw-r--r--   1 runner  staff   711632 Dec 20 06:56 libgobject-2.0.a
+-rw-r--r--   1 runner  staff     1848 Dec 20 06:56 libgthread-2.0.a
+-rw-r--r--   1 runner  staff     2896 Dec 20 06:56 libintl.a
+-rw-r--r--   1 runner  staff   357432 Dec 20 06:56 libpcre2-16.a
+-rw-r--r--   1 runner  staff   355624 Dec 20 06:56 libpcre2-32.a
+-rw-r--r--   1 runner  staff   382544 Dec 20 06:56 libpcre2-8.a
+-rw-r--r--   1 runner  staff     5088 Dec 20 06:56 libpcre2-posix.a
+-rw-r--r--   1 runner  staff   542744 Dec 20 06:57 libpixman-1.a
+-rwxr-xr-x   1 runner  staff     1008 Dec 20 06:57 libpixman-1.la
+
+[1;34m##### ANGLE (EGL/GLES over Metal)[0m
+==> sparse-cloning WebKit for its ANGLE tree
+Cloning into '/Users/runner/work/Husk/Husk/third_party/gpu/webkit'...
+==> building ANGLE for iOS arm64, pass 1 (log: /Users/runner/work/Husk/Husk/build/logs/angle-build.log)
+==> generating EGL symbol aliases
+         116 aliases
+==> pass 2, relinking with standard EGL names
+==> staged 5.1M to /Users/runner/work/Husk/Husk/build/ios-arm64/sysroot/lib
+@rpath/libANGLE-shared.dylib
+==> standard EGL entry points exported: 116
+
+[1;34m##### libepoxy + virglrenderer[0m
+==> installing PyYAML for Meson Python: /Users/runner/hostedtoolcache/Python/3.12.10/arm64/bin/python3
+Collecting PyYAML
+  Downloading pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl.metadata (2.3 kB)
+Downloading pyyaml-6.0.5-cp312-cp312-macosx_11_0_arm64.whl (180 kB)
+Installing collected packages: PyYAML
+Successfully installed PyYAML-6.0.5
+PyYAML 6.0.5
+==> libepoxy
+    4.4M
+==> virglrenderer (render server in thread mode)
+    1.0M
+==> done; QEMU can now be configured with --enable-opengl --enable-virglrenderer
+
+[1;34m##### QEMU[0m
+HUSK build: PREFIX=/Users/runner/work/Husk/Husk/build/ios-arm64/sysroot
+            SDK=/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk (26.5), min=15.5, ncpu=3
+[patch] qemu-10.0.12-utm <- qemu-10.0.12-utm.patch
+[host C compiler] /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang
+[host C++ compiler] /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++
+[native Meson file] /Users/runner/work/Husk/Husk/build/ios-arm64/qemu-native.meson
+[binaries]
+c = ['/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang']
+cpp = ['/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++']
+1955-  test "$tcg" != enabled && meson_option_add "-Dtcg=$tcg"
+1956-  run_meson() {
+1957:    NINJA=$ninja $meson setup --native-file /Users/runner/work/Husk/Husk/build/ios-arm64/qemu-native.meson "$@" "$PWD" "$source_path"
+1958-  }
+1959-  eval run_meson $meson_options
+
+[0;32m=== building qemu (this is the long one) ===[0m
+[0;31m[FAIL] qemu (see /Users/runner/work/Husk/Husk/build/logs/qemu.log)[0m
+
+
+========== metadata.json ==========
+{
+  "project": "Husk",
+  "repository": "strideproject77-lgtm/Husk",
+  "branch": "main",
+  "commit": "898256175513cedc1d3d17582a8f467f418f89c8",
+  "run_id": "50593507945",
+  "run_number": "26",
+  "builder": "GitHub Actions",
+  "exit_status": 1,
+  "logs_branch": "husk-build-logs",
+  "created_utc": "2026-12-20T07:02:46.691819+00:00"
+}
+
