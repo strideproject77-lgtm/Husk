@@ -20,7 +20,6 @@ workflows:
       vars:
         HUSK_LOGS_REPOSITORY: strideproject77-lgtm/Husk
         HUSK_LOGS_BRANCH: husk-codemagic-logs
-        HUSK_LOGS_PATH: .build-logs/codemagic/builds
         HUSK_KERNARIUM: "0"
       xcode: "26.2"
       cocoapods: default
