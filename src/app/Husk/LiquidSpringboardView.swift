@@ -14,6 +14,7 @@ struct LiquidSpringboardView: View {
     @State private var query = ""
     @State private var page = 0
     @State private var showingEditor = false
+    @State private var showingAppLibrary = false
     @State private var selectedFolder: SpringboardFolder?
 
     private let columns = Array(
@@ -103,6 +104,9 @@ struct LiquidSpringboardView: View {
         }
         .sheet(isPresented: $showingEditor) {
             SpringboardHomeEditor(entries: entries)
+        }
+        .sheet(isPresented: $showingAppLibrary) {
+            SpringboardAppLibrarySheet(entries: entries)
         }
         .sheet(item: $selectedFolder) { folder in
             SpringboardFolderSheet(folder: folder, entries: entries)
@@ -216,6 +220,16 @@ struct LiquidSpringboardView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(layout.isEditing ? "Finish editing Home Screen" : "Edit Home Screen")
 
+                Button { showingAppLibrary = true } label: {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 43, height: 43)
+                        .huskLiquidGlass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open App Library")
+
                 Button { SpringboardState.open(.settings) } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 17, weight: .medium))
@@ -276,30 +290,10 @@ struct LiquidSpringboardView: View {
             .padding(.horizontal, 15)
             .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Image(systemName: "battery.100percent")
-                        .font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Text("\(Int(SpringboardBattery.read() * 100))%")
-                        .font(.system(size: 19, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.18))
-                        Capsule().fill(.white.opacity(0.9))
-                            .frame(width: geo.size.width * CGFloat(SpringboardBattery.read()))
-                    }
-                }
-                .frame(height: 5)
-                Text(SpringboardBattery.readCharging() ? "Charging" : "Battery")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
-            }
-            .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
-            .padding(.horizontal, 15)
-            .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+            SpringboardBatteryWidget()
+                .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
+                .padding(.horizontal, 15)
+                .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
         }
     }
 
@@ -359,6 +353,85 @@ struct LiquidSpringboardView: View {
     }
 }
 
+private struct SpringboardBatteryWidget: View {
+    @State private var level = SpringboardBattery.read()
+    @State private var charging = SpringboardBattery.readCharging()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Image(systemName: charging ? "battery.100percent.bolt" : "battery.100percent")
+                    .font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Text("\(Int(level * 100))%")
+                    .font(.system(size: 19, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.18))
+                    Capsule().fill(charging ? Color.green : Color.white.opacity(0.9))
+                        .frame(width: geo.size.width * CGFloat(level))
+                }
+            }
+            .frame(height: 5)
+            Text(charging ? "Charging" : "Battery")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in refresh() }
+    }
+
+    private func refresh() {
+        level = SpringboardBattery.read()
+        charging = SpringboardBattery.readCharging()
+    }
+}
+
+private struct SpringboardAppLibrarySheet: View {
+    let entries: [SpringboardEntry]
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var filtered: [SpringboardEntry] {
+        entries.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
+    var body: some View {
+        NavigationView {
+            List(filtered) { entry in
+                Button {
+                    dismiss()
+                    entry.open()
+                } label: {
+                    HStack(spacing: 13) {
+                        SpringboardIconArt(entry: entry, size: 38)
+                            .frame(width: 42, height: 42)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text(entry.title)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .searchable(text: $query, prompt: "Search apps and games")
+            .navigationTitle("App Library")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 private struct SpringboardFolderArtwork: View {
     let folder: SpringboardFolder
     let entries: [String: SpringboardEntry]
@@ -391,6 +464,7 @@ private struct SpringboardFolderSheet: View {
     let entries: [SpringboardEntry]
     @ObservedObject private var layout = SpringboardLayoutStore.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var folderName = ""
 
     private var members: [SpringboardEntry] {
         let map = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
