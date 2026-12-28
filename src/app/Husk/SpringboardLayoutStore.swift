@@ -26,6 +26,7 @@ final class SpringboardLayoutStore: ObservableObject {
         static let order = "husk.springboard.layout.order.v1"
         static let dock = "husk.springboard.layout.dock.v1"
         static let folders = "husk.springboard.layout.folders.v1"
+        static let recent = "husk.springboard.layout.recent.v1"
     }
 
     @Published private(set) var orderedIDs: [String] = []
@@ -33,8 +34,17 @@ final class SpringboardLayoutStore: ObservableObject {
     @Published private(set) var folders: [SpringboardFolder] = []
     @Published var isEditing = false
     @Published var draggingID: String?
+    @Published private(set) var recentIDs: [String] = []
 
     private init() { restore() }
+
+    /// Record a real launch for Home Screen suggestions.
+    func recordOpened(_ id: String) {
+        recentIDs.removeAll { $0 == id }
+        recentIDs.insert(id, at: 0)
+        recentIDs = Array(recentIDs.prefix(8))
+        UserDefaults.standard.set(recentIDs, forKey: Key.recent)
+    }
 
     /// Reconcile stored state with the live library after an import, uninstall,
     /// hide/unhide or package refresh. New apps are appended; stale IDs disappear.
@@ -172,6 +182,7 @@ final class SpringboardLayoutStore: ObservableObject {
         let defaults = UserDefaults.standard
         orderedIDs = defaults.stringArray(forKey: Key.order) ?? []
         dockIDs = defaults.stringArray(forKey: Key.dock) ?? ["app:settings", "app:play"]
+        recentIDs = defaults.stringArray(forKey: Key.recent) ?? []
         if let data = defaults.data(forKey: Key.folders),
            let decoded = try? JSONDecoder().decode([SpringboardFolder].self, from: data) {
             folders = decoded
