@@ -62,8 +62,17 @@ workflows:
           export HOMEBREW_NO_AUTO_UPDATE=1
           export HOMEBREW_NO_INSTALL_CLEANUP=1
           brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm python@3.12
-          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
+          # Use an isolated, deterministic Python instead of the runner's pyenv shim.
+          # Meson probes the Python executable recorded in the iOS cross file.
+          BREW_PYTHON="$(brew --prefix python@3.12)/bin/python3.12"
+          test -x "$BREW_PYTHON"
+          "$BREW_PYTHON" -m venv "$ROOT/build/python-venv"
+          export PYTHON3_BIN="$ROOT/build/python-venv/bin/python3"
+          export PATH="$ROOT/build/python-venv/bin:$(brew --prefix)/bin:$(brew --prefix python@3.12)/bin:$PATH"
+          "$PYTHON3_BIN" -m pip install --upgrade pip setuptools wheel
+          "$PYTHON3_BIN" -m pip install PyYAML
           python3 --version
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodebuild -version
           xcodegen --version
@@ -79,7 +88,7 @@ workflows:
           echo "Verified executable Metal compiler: $METAL_COMPILER"
 
           echo "Running build-log redaction and chunk-integrity tests"
-          python3 -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
+          "$PYTHON3_BIN" -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
 
           echo "Husk CodeMagic build"
           echo "Repository: $HUSK_LOGS_REPOSITORY"
