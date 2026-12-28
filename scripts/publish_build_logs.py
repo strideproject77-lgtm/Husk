@@ -116,18 +116,18 @@ class GitHub:
             ref = self.request("GET", "/git/ref/heads/main")
             parent = ref["object"]["sha"]
             current = self.request("GET", f"/git/trees/{parent}?recursive=1")
-            entries = [
-                {"path": item["path"], "mode": "100644", "type": "blob", "sha": None}
+            entries_by_path = {
+                item["path"]: {"path": item["path"], "mode": "100644", "type": "blob", "sha": None}
                 for item in current.get("tree", [])
                 if item.get("type") == "blob" and item.get("path", "").startswith(prefix + "/")
-            ]
+            }
             for path, content in files:
                 blob = self.request("POST", "/git/blobs", {
                     "content": base64.b64encode(content).decode("ascii"),
                     "encoding": "base64",
                 })
-                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-            tree = self.request("POST", "/git/trees", {"base_tree": current["sha"], "tree": entries})
+                entries_by_path[path] = {"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]}
+            tree = self.request("POST", "/git/trees", {"base_tree": current["sha"], "tree": list(entries_by_path.values())})
             commit_obj = self.request("POST", "/git/commits", {
                 "message": f"build-logs({builder}): replace latest redacted log parts",
                 "tree": tree["sha"],

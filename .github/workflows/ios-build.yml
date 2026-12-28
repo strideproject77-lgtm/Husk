@@ -81,6 +81,7 @@ jobs:
           HUSK_LOGS_REPOSITORY: ${{ github.repository }}
           HUSK_LOGS_BRANCH: main
         run: |
+          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
           if [ -d build/logs ]; then
             python3 scripts/publish_build_logs.py build/logs --builder github-actions || echo "::warning::Log snapshot upload failed; workflow artifacts remain available."
           fi

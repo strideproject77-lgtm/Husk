@@ -45,6 +45,7 @@ workflows:
       - name: Build Husk IPA and TrollStore TIPA
         script: |
           set -Eeuo pipefail
+          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
           ROOT="$CM_BUILD_DIR"
           mkdir -p "$ROOT/build/logs"
           export DD="$ROOT/build/derived-data"
@@ -82,8 +83,3 @@ workflows:
       - build/logs/**/*
       - build/derived-data/build.log
 
-    publishing:
-      email:
-        notify:
-          success: true
-          failure: true
