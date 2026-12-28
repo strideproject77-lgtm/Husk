@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Redact, split and publish a latest-run build-log snapshot into this repo's main branch."""
+"""Redact and archive build logs; CodeMagic runs are retained on their own branch."""
 
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ LOG_PREFIX = ".build-logs"
 def redact(data: bytes) -> bytes:
     text = data.decode("utf-8", errors="replace")
     patterns = [
-        (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s]+"), r"\1[REDACTED]"),
-        (re.compile(r"(?i)\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED_GITHUB_TOKEN]"),
-        (re.compile(r"(?i)(\b(?:token|password|passwd|client_secret|api[_-]?key)\b\s*[:=]\s*)[^\s,;]+"), r"\1[REDACTED]"),
-        (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+        (re.compile(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s]+"), r"\\1[REDACTED]"),
+        (re.compile(r"(?i)\\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED_GITHUB_TOKEN]"),
+        (re.compile(r"(?i)(\\b(?:token|password|passwd|client_secret|api[_-]?key)\\b\\s*[:=]\\s*)[^\\s,;]+"), r"\\1[REDACTED]"),
+        (re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"), "[REDACTED_AWS_KEY]"),
         (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), "[REDACTED_PRIVATE_KEY]"),
     ]
     for pattern, replacement in patterns:
@@ -48,10 +48,8 @@ def collect_logs(directory: Path) -> bytes:
             continue
         if path.suffix.lower() not in {".log", ".txt", ".json", ".out"}:
             continue
-        relative = path.relative_to(directory).as_posix()
-        sections.append(b"\n========== " + relative.encode() + b" ==========\n")
-        sections.append(redact(path.read_bytes()))
-        sections.append(b"\n")
+        sections.extend((b"\\n========== " + path.relative_to(directory).as_posix().encode() + b" ==========\\n",
+                         redact(path.read_bytes()), b"\\n"))
     payload = b"".join(sections)
     if not payload.strip():
         raise ValueError("no non-empty log content found; refusing to publish an empty snapshot")
@@ -66,81 +64,85 @@ class GitHub:
 
     def request(self, method: str, path: str, body: dict | None = None) -> dict:
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(
+        request = urllib.request.Request(
             self.root + path, data=data, method=method,
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "Husk-Build-Log-Uploader",
+                "User-Agent": "Husk-CodeMagic-Build-Log-Uploader",
                 **({"Content-Type": "application/json"} if data is not None else {}),
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=90) as response:
-                return json.loads(response.read().decode())
+            with urllib.request.urlopen(request, timeout=90) as response:
+                raw = response.read().decode()
+                return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")[:1000]
             raise RuntimeError(f"GitHub API HTTP {error.code}: {detail}") from error
 
     def publish(self, payload: bytes, builder: str, commit: str, build_id: str) -> str:
-        prefix = f"{LOG_PREFIX}/{builder}/latest"
+        safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", build_id).strip(".-") or hashlib.sha256(payload).hexdigest()[:16]
+        if builder == "codemagic":
+            branch = os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs")
+            prefix = f"{LOG_PREFIX}/codemagic/builds/{safe_id}"
+            latest_path = f"{LOG_PREFIX}/codemagic/latest.json"
+        else:
+            branch = "main"
+            prefix = f"{LOG_PREFIX}/github-actions/latest"
+            latest_path = None
+
         chunks = split_bytes(payload)
-        parts = []
-        for index, chunk in enumerate(chunks, start=1):
-            parts.append({
-                "path": f"{prefix}/part-{index:03d}.log",
-                "bytes": len(chunk),
-                "sha256": hashlib.sha256(chunk).hexdigest(),
-                "data": chunk,
-            })
+        parts = [{
+            "path": f"{prefix}/part-{index:03d}.log",
+            "bytes": len(chunk),
+            "sha256": hashlib.sha256(chunk).hexdigest(),
+            "data": chunk,
+        } for index, chunk in enumerate(chunks, start=1)]
+        published_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         metadata = {
-            "schema_version": 1,
-            "project": "Husk",
-            "builder": builder,
-            "source_commit": commit,
-            "build_id": build_id,
-            "published_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "schema_version": 1, "project": "Husk", "builder": builder,
+            "source_commit": commit, "build_id": build_id, "published_at": published_at,
             "aggregate_bytes": len(payload),
-            "aggregate_lines": payload.count(b"\n") + (1 if payload and not payload.endswith(b"\n") else 0),
+            "aggregate_lines": payload.count(b"\\n") + (1 if payload and not payload.endswith(b"\\n") else 0),
             "aggregate_sha256": hashlib.sha256(payload).hexdigest(),
-            "max_part_bytes": MAX_PART_BYTES,
-            "part_count": len(parts),
-            "parts": [{k: v for k, v in part.items() if k != "data"} for part in parts],
+            "max_part_bytes": MAX_PART_BYTES, "part_count": len(parts),
+            "parts": [{key: value for key, value in part.items() if key != "data"} for part in parts],
         }
         files = [(f"{prefix}/metadata.json", json.dumps(metadata, indent=2, sort_keys=True).encode())]
         files.extend((part["path"], part["data"]) for part in parts)
+        if latest_path:
+            files.append((latest_path, json.dumps({
+                "project": "Husk", "builder": "codemagic", "build_id": build_id,
+                "source_commit": commit, "metadata_path": f"{prefix}/metadata.json",
+                "published_at": published_at,
+            }, indent=2, sort_keys=True).encode()))
 
-        # Use a compare-and-swap update against main; never create or push a source branch.
+        # Append an immutable build directory; only latest.json is replaced.
         for attempt in range(1, 4):
-            ref = self.request("GET", "/git/ref/heads/main")
+            ref = self.request("GET", f"/git/ref/heads/{branch}")
             parent = ref["object"]["sha"]
             current = self.request("GET", f"/git/trees/{parent}?recursive=1")
-            entries_by_path = {
-                item["path"]: {"path": item["path"], "mode": "100644", "type": "blob", "sha": None}
-                for item in current.get("tree", [])
-                if item.get("type") == "blob" and item.get("path", "").startswith(prefix + "/")
-            }
+            entries = []
             for path, content in files:
                 blob = self.request("POST", "/git/blobs", {
-                    "content": base64.b64encode(content).decode("ascii"),
-                    "encoding": "base64",
+                    "content": base64.b64encode(content).decode("ascii"), "encoding": "base64",
                 })
-                entries_by_path[path] = {"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]}
-            tree = self.request("POST", "/git/trees", {"base_tree": current["sha"], "tree": list(entries_by_path.values())})
+                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+            tree = self.request("POST", "/git/trees", {"base_tree": current["sha"], "tree": entries})
             commit_obj = self.request("POST", "/git/commits", {
-                "message": f"build-logs({builder}): replace latest redacted log parts",
-                "tree": tree["sha"],
-                "parents": [parent],
+                "message": f"{builder} logs: archive build {safe_id}",
+                "tree": tree["sha"], "parents": [parent],
             })
             try:
-                self.request("PATCH", "/git/refs/heads/main", {"sha": commit_obj["sha"], "force": False})
-                return commit_obj["html_url"]
+                self.request("PATCH", f"/git/refs/heads/{branch}", {"sha": commit_obj["sha"], "force": False})
+                return commit_obj.get("html_url", f"https://github.com/{self.repository}/tree/{branch}/{prefix}")
             except RuntimeError:
                 if attempt == 3:
                     raise
                 time.sleep(attempt)
-        raise RuntimeError("could not publish log snapshot after three main-branch update attempts")
+        raise RuntimeError(f"could not publish logs to {branch} after three attempts")
 
 
 def main() -> int:
@@ -148,25 +150,22 @@ def main() -> int:
     parser.add_argument("log_directory", type=Path)
     parser.add_argument("--builder", choices=("codemagic", "github-actions"), required=True)
     args = parser.parse_args()
-
     token = os.environ.get("HUSK_LOGS_GITHUB_TOKEN", "")
     repository = os.environ.get("HUSK_LOGS_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY", "")
-    branch = os.environ.get("HUSK_LOGS_BRANCH", "main")
-    if branch != "main":
-        parser.error("Husk build logs are written to main; separate branches are not used")
-    if not token or not repository or "/" not in repository:
+    if not token or "/" not in repository:
         parser.error("set HUSK_LOGS_GITHUB_TOKEN and HUSK_LOGS_REPOSITORY (or GITHUB_REPOSITORY)")
+    if args.builder == "codemagic" and os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs") != "husk-codemagic-logs":
+        parser.error("CodeMagic logs must be published to husk-codemagic-logs")
     try:
         payload = collect_logs(args.log_directory)
-        url = GitHub(token, repository).publish(
-            payload, args.builder,
-            os.environ.get("CM_COMMIT") or os.environ.get("GITHUB_SHA", "unknown"),
-            os.environ.get("CM_BUILD_ID") or os.environ.get("GITHUB_RUN_ID", "unknown"),
-        )
+        commit = os.environ.get("CM_COMMIT") if args.builder == "codemagic" else os.environ.get("GITHUB_SHA")
+        build_id = (os.environ.get("CM_BUILD_ID") or os.environ.get("CM_BUILD_NUMBER")) if args.builder == "codemagic" else os.environ.get("GITHUB_RUN_ID")
+        build_id = build_id or f"unknown-{int(time.time())}"
+        url = GitHub(token, repository).publish(payload, args.builder, commit or "unknown", build_id)
     except Exception as error:
         print(f"ERROR: build-log publication failed: {error}", file=sys.stderr)
         return 1
-    print(f"Published {len(payload)} redacted bytes in {len(split_bytes(payload))} parts: {url}")
+    print(f"Archived {len(payload)} redacted bytes in {len(split_bytes(payload))} parts: {url}")
     return 0
 
 
