@@ -42,6 +42,7 @@ struct ContentView: View {
     /// Whether Husk opens onto the home screen instead of onto the tabs. Off unless
     /// someone turned it on in Settings > Appearance.
     @AppStorage(Springboard.key) private var homeScreen = false
+    @AppStorage(HomeScreenStyle.key) private var homeStyle = HomeScreenStyle.classic
     @ObservedObject private var springboard = SpringboardState.shared
     /// What is hidden from the Library is hidden from the home screen too, as soon as it is hidden.
     @ObservedObject private var organizer = LibraryOrganizer.shared
@@ -53,7 +54,8 @@ struct ContentView: View {
 
     var body: some View {
         HomeRenderer(entries: springboardEntries, topInset: ScreenInsets.current.top,
-                     nativeRequested: nativeHomeRequested, allowsSystemStatusBar: allowsSystemStatusBar) { home in
+                     nativeRequested: nativeHomeRequested && homeStyle == .classic, design: homeStyle,
+                     allowsSystemStatusBar: allowsSystemStatusBar) { home in
             root(home)
         }
     }
@@ -605,6 +607,7 @@ private struct HomeRenderer<Root: View>: View {
     let entries: [SpringboardEntry]
     let topInset: CGFloat
     let nativeRequested: Bool
+    let design: HomeScreenStyle
     let allowsSystemStatusBar: Bool
     let root: (HomeSurface) -> Root
 
@@ -625,7 +628,7 @@ private struct HomeRenderer<Root: View>: View {
     var body: some View {
         let controller: HuskNativeHomeController? = if case let .native(controller) = renderer { controller } else { nil }
         root(HomeSurface(entries: entries, topInset: topInset, showsNative: showsNative,
-                         controller: controller) { ready in
+                         design: design, controller: controller) { ready in
             if ready {
                 HuskLog.log("home", "Apple’s native home is ready")
             } else {
@@ -636,7 +639,7 @@ private struct HomeRenderer<Root: View>: View {
             Color.clear.frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .task(id: nativeRequested) {
+                .task(id: "\(nativeRequested)-\(design.rawValue)") {
                     if !nativeRequested {
                         renderer = .preparing
                     } else if let controller = HuskNativeHomeController.make() {
@@ -646,7 +649,7 @@ private struct HomeRenderer<Root: View>: View {
                     }
                 }
         }
-        .statusBarHidden(!allowsSystemStatusBar || !showsNative)
+        .statusBarHidden(!allowsSystemStatusBar || (design == .classic && !showsNative))
     }
 
     private func useReplica() {
@@ -659,12 +662,15 @@ private struct HomeSurface: View {
     let entries: [SpringboardEntry]
     let topInset: CGFloat
     let showsNative: Bool
+    let design: HomeScreenStyle
     let controller: HuskNativeHomeController?
     let onReady: (Bool) -> Void
 
     var body: some View {
         ZStack {
-            if #available(iOS 16.0, *), showsNative {
+            if design == .liquidGlass {
+                LiquidSpringboardView(entries: entries, topInset: topInset)
+            } else if #available(iOS 16.0, *), showsNative {
                 SpringboardWallpaper()
                 if let controller {
                     NativeSpringboard(entries: entries, topInset: topInset, controller: controller, onReady: onReady)

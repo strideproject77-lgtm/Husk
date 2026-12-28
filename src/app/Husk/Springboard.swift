@@ -328,3 +328,27 @@ extension SpringboardState {
         Router.shared.springboardPath = [route]
     }
 }
+
+
+/// Optional second renderer. The original Springboard remains the default.
+enum HomeScreenStyle: String, CaseIterable, Identifiable {
+    case classic
+    case liquidGlass
+
+    static let key = "husk.home-screen.style"
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .classic: return "Classic"
+        case .liquidGlass: return "Liquid Glass"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .classic: return "Existing Husk Home Screen"
+        case .liquidGlass: return "Modern iOS-style glass interface"
+        }
+    }
+}

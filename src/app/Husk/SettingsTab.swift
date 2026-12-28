@@ -1098,6 +1098,7 @@ struct AppearanceSettings: View {
     @AppStorage(Holiday.key) private var holiday = true
     /// Husk 3.5's home screen, which the app opens onto only when this is on.
     @AppStorage(Springboard.key) private var homeScreen = false
+    @AppStorage(HomeScreenStyle.key) private var homeStyle = HomeScreenStyle.classic
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var scheme
     @State private var custom: Color = AppTheme.shared.accentColor
@@ -1128,12 +1129,24 @@ struct AppearanceSettings: View {
                     .onChange(of: homeScreen) { on in
                         HuskLog.log("ui", "home screen: \(on ? "on" : "off")")
                     }
+                if homeScreen {
+                    Picker("Home Screen Style", selection: $homeStyle) {
+                        ForEach(HomeScreenStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .onChange(of: homeStyle) { style in
+                        HuskLog.log("ui", "home screen style: \(style.rawValue)")
+                    }
+                    Text(homeStyle.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Home Screen")
             } footer: {
-                Text("Turn this on to open onto a home screen of its own, with every game and app as an icon "
-                   + "and a dock, instead of the tabs. The tabs stay reachable either way, "
-                   + "from the Husk icon on the home screen.")
+                Text("Choose between the original Husk Home Screen and the separate Liquid Glass interface. "
+                   + "Both use the same installed-app library and launch routes; switching does not remove either interface.")
             }
 
             Section {
