@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from publish_build_logs import (MAX_PART_BYTES, build_archive_files, collect_logs,
-                                git_auth_header, redact, split_bytes)
+                                git_auth_header, github_permission_hint, redact, split_bytes)
 
 
 class BuildLogPublisherTests(unittest.TestCase):
@@ -16,6 +16,14 @@ class BuildLogPublisherTests(unittest.TestCase):
         self.assertEqual(scheme, "AUTHORIZATION:")
         self.assertEqual(auth_type, "basic")
         self.assertEqual(base64.b64decode(encoded).decode(), "x-access-token:example-token")
+
+    def test_github_403_error_points_to_codemagic_environment_group(self):
+        hint = github_permission_hint(
+            "remote: Permission to strideproject77-lgtm/Husk.git denied (403)"
+        )
+        self.assertIn("CodeMagic's 'husk-ios' environment group", hint)
+        self.assertIn("Contents: Read and write", hint)
+        self.assertEqual(github_permission_hint("temporary network failure"), "")
 
     def test_archive_keeps_each_build_and_latest_pointer(self):
         payload = b"first line\nsecond line\n"
