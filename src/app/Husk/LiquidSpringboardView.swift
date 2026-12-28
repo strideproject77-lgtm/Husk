@@ -333,7 +333,7 @@ struct LiquidSpringboardView: View {
         .frame(height: Springboard.Metrics.dockHeight)
         .huskLiquidGlass(in: RoundedRectangle(cornerRadius: Springboard.Metrics.dockRadius, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-        .onDrop(of: [UTType.text], delegate: SpringboardDockDropDelegate(store: layout, validEntryIDs: Set(entries.map(\\.id))))
+        .onDrop(of: [UTType.text], delegate: SpringboardDockDropDelegate(store: layout, validEntryIDs: Set(entries.map(\.id))))
     }
 
     private var emptyState: some View {
