@@ -7,28 +7,30 @@ Husk has two independent iOS package builders. Both build the real Xcode app and
 - Workflow: `.github/workflows/ios-build.yml`
 - Runs on pushes to `main` and can be started from Actions → Husk iOS IPA Builder → Run workflow.
 - Produces `build/Husk.ipa` and `build/Husk.tipa`, validates both ZIP archives, and uploads packages plus logs as a 14-day Actions artifact.
-- The log snapshot uploader writes only under `.build-logs/github-actions/latest/` on `main`. The workflow ignores changes confined to `.build-logs/**`, preventing a log-upload loop.
+- GitHub Actions logs remain in the Actions artifact; they are not mixed into the CodeMagic log archive.
 
 ## CodeMagic fallback
 
-1. Connect `strideproject77-lgtm/Husk` in CodeMagic.
-2. Select the repository's `codemagic.yaml`.
-3. Add a secure environment variable named `HUSK_LOGS_GITHUB_TOKEN`, a fine-grained token limited to this repository with **Contents: Read and write**.
-4. Select `main` and start `husk-ios` manually when GitHub Actions is queued or unavailable.
-5. Download `Husk.ipa`, `Husk.tipa`, and the build transcript from CodeMagic artifacts.
+1. Connect `strideproject77-lgtm/Husk` in CodeMagic and select the repository's `codemagic.yaml`.
+2. Add a secure environment variable named `HUSK_LOGS_GITHUB_TOKEN`. Use a fine-grained token restricted to this repository with **Contents: Read and write** on the repository.
+3. Select source branch `main` and start `husk-ios` whenever needed. Every invocation of this CodeMagic workflow runs the log-publisher trap, including a build that fails part-way through.
+4. Download `Husk.ipa`, `Husk.tipa`, and the CodeMagic build transcript from CodeMagic artifacts.
 
-CodeMagic is deliberately manual-start; it does not duplicate every GitHub push build.
+The CodeMagic workflow itself is manually started as the fallback builder; each run that is started is archived independently.
 
-## Latest log parts
+## CodeMagic log branch
 
-Both builders use `scripts/publish_build_logs.py`. Logs are redacted before upload, split into parts of at most 4 MiB, and published with SHA-256 hashes and aggregate metadata. The uploader replaces only its own latest-run directory:
+Only CodeMagic logs are committed to the dedicated `husk-codemagic-logs` branch. The source build always checks out `main`; the log branch is only a destination for build transcripts.
 
-- `.build-logs/github-actions/latest/`
-- `.build-logs/codemagic/latest/`
+Each CodeMagic run is stored in its own immutable directory:
 
-The files are committed to `main`; no log branch is created. Old part numbers are deleted in the same Git tree update. The uploader uses a non-force compare-and-swap update and retries if another commit reaches `main` during publication. If publishing fails, the build's normal downloadable artifacts remain available.
+- `.build-logs/codemagic/builds/BUILD_ID/metadata.json`
+- `.build-logs/codemagic/builds/BUILD_ID/part-001.log` (and further parts when required)
+- `.build-logs/codemagic/latest.json` points to the most recently published run.
 
-To reconstruct a log, concatenate `part-001.log`, `part-002.log`, and subsequent parts in numeric order. Verify each part and the aggregate against `metadata.json`.
+Logs are redacted before upload, split into parts of at most 4 MiB, and recorded with per-part and aggregate SHA-256 hashes. Older build directories are retained. The uploader uses a non-force compare-and-swap update and retries if another log commit reaches the branch during publication. A failed upload fails a successful build so that a missing archive cannot silently look successful; if the build itself failed, its original failure status is preserved and the CodeMagic artifact remains available.
+
+To reconstruct a log, concatenate its `part-001.log`, `part-002.log`, and subsequent parts in numeric order. Verify each part and the aggregate against that run's `metadata.json`.
 
 ## Important external build prerequisites
 
