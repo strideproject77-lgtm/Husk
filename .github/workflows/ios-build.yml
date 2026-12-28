@@ -34,9 +34,17 @@ jobs:
       - name: Install native build dependencies
         run: |
           set -euo pipefail
-          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm
+          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm python@3.12
+          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
+          python3 --version
           xcodebuild -version
           xcodegen --version || brew install xcodegen
+
+      - name: Test log redaction and chunk integrity
+        run: |
+          set -euo pipefail
+          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
+          python3 -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
 
       - name: Verify source and build prerequisites
         run: |
