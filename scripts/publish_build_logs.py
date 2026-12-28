@@ -84,14 +84,11 @@ class GitHub:
 
     def publish(self, payload: bytes, builder: str, commit: str, build_id: str) -> str:
         safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", build_id).strip(".-") or hashlib.sha256(payload).hexdigest()[:16]
-        if builder == "codemagic":
-            branch = os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs")
-            prefix = f"{LOG_PREFIX}/codemagic/builds/{safe_id}"
-            latest_path = f"{LOG_PREFIX}/codemagic/latest.json"
-        else:
-            branch = "main"
-            prefix = f"{LOG_PREFIX}/github-actions/latest"
-            latest_path = None
+        if builder != "codemagic":
+            raise ValueError("only CodeMagic logs may be archived by this publisher")
+        branch = os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs")
+        prefix = f"{LOG_PREFIX}/codemagic/builds/{safe_id}"
+        latest_path = f"{LOG_PREFIX}/codemagic/latest.json"
 
         chunks = split_bytes(payload)
         parts = [{
@@ -148,18 +145,18 @@ class GitHub:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log_directory", type=Path)
-    parser.add_argument("--builder", choices=("codemagic", "github-actions"), required=True)
+    parser.add_argument("--builder", choices=("codemagic",), default="codemagic")
     args = parser.parse_args()
     token = os.environ.get("HUSK_LOGS_GITHUB_TOKEN", "")
     repository = os.environ.get("HUSK_LOGS_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY", "")
     if not token or "/" not in repository:
         parser.error("set HUSK_LOGS_GITHUB_TOKEN and HUSK_LOGS_REPOSITORY (or GITHUB_REPOSITORY)")
-    if args.builder == "codemagic" and os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs") != "husk-codemagic-logs":
+    if os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs") != "husk-codemagic-logs":
         parser.error("CodeMagic logs must be published to husk-codemagic-logs")
     try:
         payload = collect_logs(args.log_directory)
-        commit = os.environ.get("CM_COMMIT") if args.builder == "codemagic" else os.environ.get("GITHUB_SHA")
-        build_id = (os.environ.get("CM_BUILD_ID") or os.environ.get("CM_BUILD_NUMBER")) if args.builder == "codemagic" else os.environ.get("GITHUB_RUN_ID")
+        commit = os.environ.get("CM_COMMIT")
+        build_id = os.environ.get("CM_BUILD_ID") or os.environ.get("CM_BUILD_NUMBER")
         build_id = build_id or f"unknown-{int(time.time())}"
         url = GitHub(token, repository).publish(payload, args.builder, commit or "unknown", build_id)
     except Exception as error:
