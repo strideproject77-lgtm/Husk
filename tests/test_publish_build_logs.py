@@ -4,10 +4,33 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publish_build_logs import MAX_PART_BYTES, collect_logs, redact, split_bytes
+from publish_build_logs import (MAX_PART_BYTES, build_archive_files, collect_logs,\n                                git_auth_header, redact, split_bytes)
 
 
 class BuildLogPublisherTests(unittest.TestCase):
+    def test_git_auth_matches_stride_https_basic_scheme_without_url_credentials(self):
+        import base64
+        header = git_auth_header("example-token")
+        scheme, encoded = header.split(" ", 1)
+        self.assertEqual(scheme, "AUTHORIZATION:")
+        self.assertEqual(base64.b64decode(encoded).decode(), "x-access-token:example-token")
+
+    def test_archive_keeps_each_build_and_latest_pointer(self):
+        payload = b"first line\\nsecond line\\n"
+        files = build_archive_files(payload, "codemagic", "abc123", "build-42",
+                                    published_at="2026-12-29T00:00:00Z")
+        prefix = ".build-logs/codemagic/builds/build-42"
+        self.assertEqual(files[f"{prefix}/part-001.log"], payload)
+        metadata = __import__("json").loads(files[f"{prefix}/metadata.json"])
+        self.assertEqual(metadata["aggregate_sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(metadata["part_count"], 1)
+        latest = __import__("json").loads(files[".build-logs/codemagic/latest.json"])
+        self.assertEqual(latest["metadata_path"], f"{prefix}/metadata.json")
+
+    def test_rejects_non_codemagic_archive(self):
+        with self.assertRaises(ValueError):
+            build_archive_files(b"log", "github", "abc", "build-1")
+
     def test_splits_and_reassembles_exact_bytes(self):
         payload = bytes(range(256)) * 40000
         parts = split_bytes(payload, 1024 * 1024)
