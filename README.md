@@ -73,9 +73,13 @@ The PS4 layer is the one piece `ci_build.sh` does not build: `libhuskps4.dylib` 
 
 GPL-2.0-or-later. Husk links QEMU (GPLv2), so the shipped binary is a combined GPLv2 work. It cannot go on the App Store. See [docs/01-licensing.md](docs/01-licensing.md).
 
+**Reuse notice:** the Home Screen UI and the rest of Husk are covered by this repository's GPL licence. Reuse and redistribution are allowed only under the applicable GPL terms, including preserving copyright and licence notices and providing corresponding source where required. A different licence or proprietary relicensing requires separate permission.
+
+
+## Home Screen UI
+
+Husk offers an optional iOS-inspired in-app Home Screen alongside the original interface. It uses the real Husk app library and launch routes, with persistent icon ordering, folders, a four-item favourite dock, a searchable App Library, live date and battery widgets, built-in wallpapers and a user-selected photo wallpaper. iOS does not let a third-party app replace SpringBoard or display another app's private widgets; this is an in-app launcher surface, not the operating system's Home Screen. See [Home Screen UI](docs/HOME_SCREEN_UI.md).
 
 ## Automated iOS builds
 
-Husk includes two independent real IPA builders: GitHub Actions on `main`, and a manually started CodeMagic fallback for queued or unavailable GitHub macOS runners. Both produce and validate `Husk.ipa` and `Husk.tipa`, then retain downloadable build logs. Setup, token permissions, log-part reconstruction and external prerequisites are documented in [Build automation](docs/BUILD_AUTOMATION.md).
-
-Build logs are redacted, split into checksum-verified 4 MiB parts, and stored under `.build-logs/` on `main`; no extra log branch is created. The workflow ignores log-only commits to prevent recursive builds.
+Husk includes two independent real IPA builders: GitHub Actions on `main`, and a manually started CodeMagic fallback for queued or unavailable GitHub macOS runners. Both produce and validate `Husk.ipa` and `Husk.tipa`. GitHub Actions logs remain downloadable as Actions artifacts. Every CodeMagic workflow run archives its own redacted, checksum-verified log parts on the dedicated `husk-codemagic-logs` branch; no GitHub Actions logs are written there. Setup, token permissions, log reconstruction and external prerequisites are documented in [Build automation](docs/BUILD_AUTOMATION.md).
