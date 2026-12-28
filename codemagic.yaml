@@ -41,6 +41,16 @@ workflows:
           xcodebuild -version
           xcodegen --version
 
+          # Reuse Stride's verified Xcode Metal Toolchain setup.
+          # xcrun --find metal can return a launcher even when the Metal component is absent.
+          # Download explicitly on every run; Xcode handles the already-installed case.
+          echo "Ensuring the Xcode Metal Toolchain component is installed."
+          xcodebuild -downloadComponent MetalToolchain 2>&1 | tee "$ROOT/build/logs/metal-toolchain-install.log"
+          METAL_COMPILER="$(xcrun --find metal)"
+          test -x "$METAL_COMPILER"
+          xcrun metal -v 2>&1 | tee "$ROOT/build/logs/metal-toolchain-verify.log"
+          echo "Verified executable Metal compiler: $METAL_COMPILER"
+
           echo "Running build-log redaction and chunk-integrity tests"
           python3 -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
 
