@@ -1,199 +1,349 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
-/// A second, independently selectable Home Screen using the current iOS
-/// visual language. It shares Husk's real app entries and launch routes; the
-/// original Springboard renderer and native-framework path remain intact.
+/// Husk's optional, iOS-inspired Home Screen renderer. It uses Husk's real
+/// library entries and launch routes; it does not replace or impersonate iOS.
 struct LiquidSpringboardView: View {
     let entries: [SpringboardEntry]
     let topInset: CGFloat
 
+    @ObservedObject private var layout = SpringboardLayoutStore.shared
     @State private var query = ""
     @State private var page = 0
-    @Namespace private var glassNamespace
+    @State private var showingEditor = false
+    @State private var selectedFolder: SpringboardFolder?
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
         count: Springboard.Metrics.columns
     )
 
-    private var dockEntries: [SpringboardEntry] {
-        entries.filter { $0.id == "app:settings" || $0.id == "app:play" }
+    private var entryMap: [String: SpringboardEntry] {
+        Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
     }
 
-    private var searchableEntries: [SpringboardEntry] {
+    private var visibleCells: [HomeCell] {
+        let folders = Dictionary(uniqueKeysWithValues: layout.folders.map { ($0.id, $0) })
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            let dockIDs = Set(dockEntries.map(\.id))
-            return entries.filter { !dockIDs.contains($0.id) }
-        }
-        return entries.filter {
-            $0.title.localizedCaseInsensitiveContains(trimmed)
-                || $0.id.localizedCaseInsensitiveContains(trimmed)
+        return layout.orderedIDs.compactMap { id in
+            if let folder = folders[id] {
+                guard trimmed.isEmpty || folder.name.localizedCaseInsensitiveContains(trimmed)
+                    || folder.memberIDs.contains(where: { entryMap[$0]?.title.localizedCaseInsensitiveContains(trimmed) == true }) else { return nil }
+                return .folder(folder)
+            }
+            guard let entry = entryMap[id] else { return nil }
+            let docked = layout.dockIDs.contains(id)
+            guard !docked || !trimmed.isEmpty else { return nil }
+            guard trimmed.isEmpty
+                || entry.title.localizedCaseInsensitiveContains(trimmed)
+                || entry.id.localizedCaseInsensitiveContains(trimmed) else { return nil }
+            return .entry(entry)
         }
     }
 
-    private var pages: [[SpringboardEntry]] {
-        SpringboardPager.chunks(searchableEntries, size: Springboard.Metrics.columns * 5)
+    private var pages: [[HomeCell]] {
+        SpringboardPager.chunks(visibleCells, size: Springboard.Metrics.columns * 5)
+    }
+
+    private var dockEntries: [SpringboardEntry] {
+        layout.dockIDs.compactMap { entryMap[$0] }.prefix(4).map { $0 }
     }
 
     var body: some View {
         ZStack {
             SpringboardWallpaper()
             VStack(spacing: 0) {
+                SpringboardStatusBar(topInset: topInset)
                 topControls
+                widgetStrip
+                    .padding(.horizontal, 20)
+                    .padding(.top, 17)
 
-                if searchableEntries.isEmpty {
-                    emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if visibleCells.isEmpty {
+                    emptyState
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     TabView(selection: $page) {
                         ForEach(pages.indices, id: \.self) { index in
-                            LazyVGrid(columns: columns, alignment: .center, spacing: 24) {
-                                ForEach(pages[index]) { entry in
-                                    SpringboardIconButton(entry: entry, size: Springboard.Metrics.icon, showsLabel: true)
+                            LazyVGrid(columns: columns, alignment: .center, spacing: 23) {
+                                ForEach(pages[index]) { cell in
+                                    cellView(cell)
                                         .frame(maxWidth: .infinity)
                                 }
                             }
                             .padding(.horizontal, Springboard.Metrics.margin)
-                            .padding(.top, 28)
+                            .padding(.top, 25)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                             .tag(index)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .padding(.top, 8)
+                    .padding(.top, 5)
                     pageIndicator
-                        .padding(.top, 4)
-                        .padding(.bottom, 12)
+                        .padding(.top, 5)
+                        .padding(.bottom, 9)
                 }
 
                 if query.isEmpty {
                     dock
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, 17)
                         .padding(.bottom, max(Springboard.Metrics.dockBottom, 18))
                 }
             }
         }
         .accessibilityIdentifier("husk-liquid-home")
+        .onAppear { layout.reconcile(entries: entries) }
+        .onChange(of: entries.map(\.id)) { _ in layout.reconcile(entries: entries) }
         .onChange(of: query) { _ in page = 0 }
         .onChange(of: pages.count) { count in
             if page >= count { page = max(0, count - 1) }
+        }
+        .sheet(isPresented: $showingEditor) {
+            SpringboardHomeEditor(entries: entries)
+        }
+        .sheet(item: $selectedFolder) { folder in
+            SpringboardFolderSheet(folder: folder, entries: entries)
+        }
+    }
+
+    private enum HomeCell: Identifiable {
+        case entry(SpringboardEntry)
+        case folder(SpringboardFolder)
+
+        var id: String {
+            switch self {
+            case .entry(let entry): return entry.id
+            case .folder(let folder): return folder.id
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cellView(_ cell: HomeCell) -> some View {
+        switch cell {
+        case .entry(let entry):
+            entryCell(entry)
+        case .folder(let folder):
+            Button { selectedFolder = folder } label: {
+                VStack(spacing: Springboard.Metrics.labelGap) {
+                    SpringboardFolderArtwork(folder: folder, entries: entryMap)
+                        .frame(width: Springboard.Metrics.icon, height: Springboard.Metrics.icon)
+                    Text(folder.name)
+                        .font(.system(size: Springboard.Metrics.label, weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .rotationEffect(.degrees(layout.isEditing ? 1.1 : 0))
+            }
+            .buttonStyle(SpringboardPressStyle())
+            .onDrag {
+                guard layout.isEditing else { return NSItemProvider() }
+                layout.draggingID = folder.id
+                return NSItemProvider(object: folder.id as NSString)
+            }
+            .onDrop(of: [UTType.text], delegate: SpringboardReorderDropDelegate(targetID: folder.id, store: layout))
+            .contextMenu {
+                Button("Rename Folder", systemImage: "pencil") {
+                    SpringboardScreens.prompt(title: "Rename Folder", message: "Enter a new folder name.", initial: folder.name) {
+                        layout.renameFolder(folder.id, name: $0)
+                    }
+                }
+                Button("Ungroup Apps", systemImage: "rectangle.3.group") {
+                    layout.removeFolder(folder.id)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func entryCell(_ entry: SpringboardEntry) -> some View {
+        Group {
+            if layout.isEditing {
+                SpringboardIconButton(entry: entry)
+                    .onDrag {
+                        layout.draggingID = entry.id
+                        return NSItemProvider(object: entry.id as NSString)
+                    }
+                    .onDrop(of: [UTType.text], delegate: SpringboardReorderDropDelegate(targetID: entry.id, store: layout))
+            } else {
+                SpringboardIconButton(entry: entry)
+            }
+        }
+        .rotationEffect(.degrees(layout.isEditing ? 1.1 : 0))
+        .overlay(alignment: .topTrailing) {
+            if layout.isEditing {
+                Image(systemName: layout.dockIDs.contains(entry.id) ? "pin.circle.fill" : "circle")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(layout.dockIDs.contains(entry.id) ? .yellow : .white)
+                    .background(Circle().fill(.black.opacity(0.55)))
+                    .offset(x: 5, y: -5)
+                    .onTapGesture {
+                        layout.setDock(entry.id, enabled: !layout.dockIDs.contains(entry.id))
+                    }
+                    .accessibilityLabel(layout.dockIDs.contains(entry.id) ? "Remove from dock" : "Add to dock")
+            }
         }
     }
 
     @ViewBuilder
     private var topControls: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 18) {
-                VStack(spacing: 18) {
-                    header
-                        .padding(.top, max(topInset, 24) + 8)
-                        .padding(.horizontal, 22)
-                    searchField
-                        .padding(.horizontal, 22)
-                }
-            }
-        } else {
-            VStack(spacing: 18) {
-                header
-                    .padding(.top, max(topInset, 24) + 8)
-                    .padding(.horizontal, 22)
-                searchField
-                    .padding(.horizontal, 22)
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(context.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+        VStack(spacing: 15) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.white.opacity(0.76))
-                    Text(context.date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits)))
-                        .font(.system(size: 36, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(context.date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits)))
+                            .font(.system(size: 35, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    }
                 }
-            }
-            Spacer(minLength: 0)
-            Button {
-                SpringboardState.open(.settings)
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.94))
-                    .frame(width: 44, height: 44)
-                    .huskLiquidGlass(in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open Husk Settings")
-        }
-        .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.78))
-            TextField("Search apps", text: $query)
-                .font(.system(size: 16))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 0)
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                        layout.isEditing.toggle()
+                    }
+                } label: {
+                    Image(systemName: layout.isEditing ? "checkmark" : "slider.horizontal.3")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 43, height: 43)
+                        .huskLiquidGlass(in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .huskLiquidGlass(in: Capsule())
-    }
+                .accessibilityLabel(layout.isEditing ? "Finish editing Home Screen" : "Edit Home Screen")
 
-    @ViewBuilder private var pageIndicator: some View {
-        if pages.count > 1 {
-            HStack(spacing: 7) {
-                ForEach(pages.indices, id: \.self) { index in
-                    Capsule()
-                        .fill(.white.opacity(index == page ? 0.95 : 0.35))
-                        .frame(width: index == page ? 17 : 6, height: 6)
-                        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: page)
+                Button { SpringboardState.open(.settings) } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .frame(width: 43, height: 43)
+                        .huskLiquidGlass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open Husk Settings")
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.78))
+                TextField("Search apps and folders", text: $query)
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
             }
-            .accessibilityLabel("Page \(page + 1) of \(pages.count)")
+            .padding(.horizontal, 16)
+            .frame(height: 47)
+            .huskLiquidGlass(in: Capsule())
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 7)
+    }
+
+    private var widgetStrip: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide)))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(Date.now.formatted(.dateTime.day()))
+                        .font(.system(size: 31, weight: .semibold, design: .rounded))
+                    Text(Date.now.formatted(.dateTime.month(.abbreviated)))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                Text("Calendar")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+            .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
+            .padding(.horizontal, 15)
+            .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Image(systemName: "battery.100percent")
+                        .font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Text("\(Int(SpringboardBattery.read() * 100))%")
+                        .font(.system(size: 19, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule().fill(.white.opacity(0.9))
+                            .frame(width: geo.size.width * CGFloat(SpringboardBattery.read()))
+                    }
+                }
+                .frame(height: 5)
+                Text(SpringboardBattery.readCharging() ? "Charging" : "Battery")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+            .frame(maxWidth: .infinity, minHeight: 77, alignment: .leading)
+            .padding(.horizontal, 15)
+            .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
         }
     }
 
-    @ViewBuilder
+    private var pageIndicator: some View {
+        Group {
+            if pages.count > 1 {
+                HStack(spacing: 7) {
+                    ForEach(pages.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(.white.opacity(index == page ? 0.95 : 0.35))
+                            .frame(width: index == page ? 17 : 6, height: 6)
+                            .animation(.spring(response: 0.32, dampingFraction: 0.78), value: page)
+                    }
+                }
+                .accessibilityLabel("Page \(page + 1) of \(pages.count)")
+            }
+        }
+    }
+
     private var dock: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 14) { dockSurface }
-        } else {
-            dockSurface
-        }
-    }
-
-    private var dockSurface: some View {
         HStack(spacing: 0) {
             ForEach(dockEntries) { entry in
                 SpringboardIconButton(entry: entry, size: Springboard.Metrics.dockIcon, showsLabel: false)
                     .frame(maxWidth: .infinity)
+                    .overlay(alignment: .topTrailing) {
+                        if layout.isEditing {
+                            Image(systemName: "minus.circle.fill")
+                                .font(.system(size: 17))
+                                .foregroundStyle(.red, .white)
+                                .offset(x: 2, y: -4)
+                                .onTapGesture { layout.setDock(entry.id, enabled: false) }
+                        }
+                    }
             }
         }
         .padding(.horizontal, 12)
         .frame(height: Springboard.Metrics.dockHeight)
-        .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .huskLiquidGlass(in: RoundedRectangle(cornerRadius: Springboard.Metrics.dockRadius, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        .onDrop(of: [UTType.text], delegate: SpringboardDockDropDelegate(store: layout))
     }
 
     private var emptyState: some View {
@@ -204,7 +354,7 @@ struct LiquidSpringboardView: View {
             Text(query.isEmpty ? "Your Home Screen is ready" : "No Apps Found")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
-            Text(query.isEmpty ? "Install an app and it will appear here." : "Try another app name.")
+            Text(query.isEmpty ? "Import an APK to add its app icon." : "Try another app name.")
                 .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.68))
         }
@@ -213,8 +363,225 @@ struct LiquidSpringboardView: View {
     }
 }
 
+private struct SpringboardFolderArtwork: View {
+    let folder: SpringboardFolder
+    let entries: [String: SpringboardEntry]
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .fill(.ultraThinMaterial)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 3) {
+                ForEach(folder.memberIDs.prefix(4), id: \.self) { id in
+                    if let entry = entries[id] {
+                        SpringboardIconArt(entry: entry, size: 23)
+                            .frame(width: 25, height: 25)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    } else {
+                        RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.18))
+                            .frame(width: 25, height: 25)
+                    }
+                }
+            }
+            .padding(8)
+        }
+        .frame(width: Springboard.Metrics.icon, height: Springboard.Metrics.icon)
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 0.7))
+    }
+}
+
+private struct SpringboardFolderSheet: View {
+    let folder: SpringboardFolder
+    let entries: [SpringboardEntry]
+    @ObservedObject private var layout = SpringboardLayoutStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    private var members: [SpringboardEntry] {
+        let map = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        return folder.memberIDs.compactMap { map[$0] }
+    }
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 22), count: 4)
+
+    var body: some View {
+        ZStack {
+            SpringboardWallpaper().overlay(Color.black.opacity(0.14))
+            VStack(spacing: 18) {
+                Text(folder.name)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.top, 28)
+                LazyVGrid(columns: columns, spacing: 25) {
+                    ForEach(members) { entry in
+                        SpringboardIconButton(entry: entry)
+                            .contextMenu {
+                                Button("Remove from Folder", systemImage: "rectangle.portrait.and.arrow.right") {
+                                    layout.removeFromFolder(entry.id, folderID: folder.id)
+                                }
+                            }
+                    }
+                }
+                .padding(.horizontal, 24)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.bottom, 20)
+            }
+        }
+        .presentationBackground(.ultraThinMaterial)
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct SpringboardHomeEditor: View {
+    let entries: [SpringboardEntry]
+    @ObservedObject private var layout = SpringboardLayoutStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedForFolder = Set<String>()
+    @State private var folderName = "Folder"
+
+    var body: some View {
+        NavigationView {
+            List {
+                Section("Favourite Dock (up to 4)") {
+                    ForEach(entries) { entry in
+                        Toggle(isOn: Binding(
+                            get: { layout.dockIDs.contains(entry.id) },
+                            set: { layout.setDock(entry.id, enabled: $0) }
+                        )) {
+                            Label(entry.title, systemImage: entry.app == nil ? "app.fill" : "square.grid.2x2")
+                        }
+                        .disabled(!layout.dockIDs.contains(entry.id) && layout.dockIDs.count >= 4)
+                    }
+                }
+
+                Section {
+                    TextField("Folder name", text: $folderName)
+                    ForEach(entries) { entry in
+                        Toggle(isOn: Binding(
+                            get: { selectedForFolder.contains(entry.id) },
+                            set: { enabled in
+                                if enabled { selectedForFolder.insert(entry.id) }
+                                else { selectedForFolder.remove(entry.id) }
+                            }
+                        )) {
+                            Text(entry.title)
+                        }
+                    }
+                    Button {
+                        layout.createFolder(name: folderName, memberIDs: Array(selectedForFolder))
+                        selectedForFolder.removeAll()
+                        folderName = "Folder"
+                    } label: {
+                        Label("Create Folder", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(selectedForFolder.count < 2)
+                } header: {
+                    Text("Create a Folder")
+                } footer: {
+                    Text("Select at least two apps. Apps move into the new folder and can be restored by ungrouping it.")
+                }
+
+                Section("Wallpaper") {
+                    ForEach(Springboard.WallpaperKind.allCases) { kind in
+                        Button {
+                            UserDefaults.standard.set(kind.rawValue, forKey: Springboard.WallpaperKind.key)
+                            UserDefaults.standard.set(false, forKey: SpringboardWallpaperStore.customEnabledKey)
+                            NotificationCenter.default.post(name: .springboardWallpaperChanged, object: nil)
+                        } label: {
+                            HStack {
+                                Text(kind.title)
+                                Spacer()
+                                if UserDefaults.standard.string(forKey: Springboard.WallpaperKind.key) == kind.rawValue {
+                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                    }
+                    if #available(iOS 16.0, *) {
+                        SpringboardPhotoWallpaperPicker()
+                    } else {
+                        Text("Photo wallpapers require iOS 16 or later.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Home Screen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct SpringboardPhotoWallpaperPicker: View {
+    @State private var selection: PhotosPickerItem?
+
+    var body: some View {
+        PhotosPicker(selection: $selection, matching: .images) {
+            Label("Choose Photo Wallpaper", systemImage: "photo")
+        }
+        .onChange(of: selection) { item in
+            guard let item else { return }
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data),
+                      let jpeg = image.jpegData(compressionQuality: 0.86) else { return }
+                do {
+                    try SpringboardWallpaperStore.save(jpeg)
+                    UserDefaults.standard.set(true, forKey: SpringboardWallpaperStore.customEnabledKey)
+                    NotificationCenter.default.post(name: .springboardWallpaperChanged, object: nil)
+                } catch {
+                    HuskLog.log("home", "Could not save wallpaper: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+}
+
+private struct SpringboardReorderDropDelegate: DropDelegate {
+    let targetID: String
+    let store: SpringboardLayoutStore
+
+    func dropEntered(info: DropInfo) {
+        guard store.isEditing, let source = store.draggingID, source != targetID else { return }
+        withAnimation(.interactiveSpring(response: 0.28, dampingFraction: 0.78)) {
+            store.move(source, before: targetID)
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        store.draggingID = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+}
+
+private struct SpringboardDockDropDelegate: DropDelegate {
+    let store: SpringboardLayoutStore
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard store.isEditing, let id = store.draggingID else { return false }
+        store.setDock(id, enabled: true)
+        store.draggingID = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+}
+
 private extension View {
-    /// Apple's native Liquid Glass on iOS 26+, with a material fallback earlier.
+    /// Native Liquid Glass on iOS 26+, with a material fallback for older iOS.
     @ViewBuilder
     func huskLiquidGlass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) {
