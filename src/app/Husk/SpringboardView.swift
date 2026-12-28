@@ -40,6 +40,8 @@ struct SpringboardWallpaper: View {
     @ObservedObject private var theme = AppTheme.shared
     @Environment(\.colorScheme) private var scheme
     @AppStorage(Springboard.WallpaperKind.key) private var selection = Springboard.WallpaperKind.classic
+    @AppStorage(SpringboardWallpaperStore.customEnabledKey) private var usesCustomWallpaper = false
+    @State private var customWallpaper: UIImage?
     private let preview: Springboard.WallpaperKind?
 
     init(preview: Springboard.WallpaperKind? = nil) { self.preview = preview }
@@ -48,7 +50,13 @@ struct SpringboardWallpaper: View {
 
     var body: some View {
         Group {
-            if kind == .classic {
+            if preview == nil, usesCustomWallpaper, let customWallpaper {
+                Image(uiImage: customWallpaper)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            } else if kind == .classic {
                 Color(red: 0.05, green: 0.06, blue: 0.10)
             } else {
                 ZStack {
@@ -64,6 +72,10 @@ struct SpringboardWallpaper: View {
             }
         }
         .ignoresSafeArea()
+        .task { customWallpaper = SpringboardWallpaperStore.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .springboardWallpaperChanged)) { _ in
+            customWallpaper = SpringboardWallpaperStore.load()
+        }
     }
 
     private struct Glow {
