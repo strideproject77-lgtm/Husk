@@ -220,6 +220,7 @@ extension SpringboardEntry {
     }
 
     @MainActor func open() {
+        SpringboardLayoutStore.shared.recordOpened(id)
         switch kind {
         case .app(let app):
             SpringboardState.open(app)
