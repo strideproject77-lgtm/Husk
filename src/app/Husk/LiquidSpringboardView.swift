@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import PhotosUI
 
 /// Husk's optional, iOS-inspired Home Screen renderer. It uses Husk's real
 /// library entries and launch routes; it does not replace or impersonate iOS.
@@ -140,7 +141,7 @@ struct LiquidSpringboardView: View {
                 .contentShape(Rectangle())
                 .rotationEffect(.degrees(layout.isEditing ? 1.1 : 0))
             }
-            .buttonStyle(SpringboardPressStyle())
+            .buttonStyle(.plain)
             .onDrag {
                 guard layout.isEditing else { return NSItemProvider() }
                 layout.draggingID = folder.id
@@ -148,11 +149,6 @@ struct LiquidSpringboardView: View {
             }
             .onDrop(of: [UTType.text], delegate: SpringboardReorderDropDelegate(targetID: folder.id, store: layout))
             .contextMenu {
-                Button("Rename Folder", systemImage: "pencil") {
-                    SpringboardScreens.prompt(title: "Rename Folder", message: "Enter a new folder name.", initial: folder.name) {
-                        layout.renameFolder(folder.id, name: $0)
-                    }
-                }
                 Button("Ungroup Apps", systemImage: "rectangle.3.group") {
                     layout.removeFolder(folder.id)
                 }
@@ -343,7 +339,7 @@ struct LiquidSpringboardView: View {
         .frame(height: Springboard.Metrics.dockHeight)
         .huskLiquidGlass(in: RoundedRectangle(cornerRadius: Springboard.Metrics.dockRadius, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-        .onDrop(of: [UTType.text], delegate: SpringboardDockDropDelegate(store: layout))
+        .onDrop(of: [UTType.text], delegate: SpringboardDockDropDelegate(store: layout, validEntryIDs: Set(entries.map(\\.id))))
     }
 
     private var emptyState: some View {
@@ -407,10 +403,12 @@ private struct SpringboardFolderSheet: View {
         ZStack {
             SpringboardWallpaper().overlay(Color.black.opacity(0.14))
             VStack(spacing: 18) {
-                Text(folder.name)
+                TextField("Folder name", text: $folderName)
                     .font(.system(size: 18, weight: .semibold))
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
                     .padding(.top, 28)
+                    .onAppear { folderName = folder.name }
                 LazyVGrid(columns: columns, spacing: 25) {
                     ForEach(members) { entry in
                         SpringboardIconButton(entry: entry)
@@ -423,13 +421,15 @@ private struct SpringboardFolderSheet: View {
                 }
                 .padding(.horizontal, 24)
                 Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.bottom, 20)
+                HStack(spacing: 12) {
+                    Button("Save Name") { layout.renameFolder(folder.id, name: folderName) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Done") { dismiss() }
+                        .buttonStyle(.bordered)
+                }
+                .padding(.bottom, 20)
             }
         }
-        .presentationBackground(.ultraThinMaterial)
-        .presentationDragIndicator(.visible)
     }
 }
 
@@ -567,9 +567,10 @@ private struct SpringboardReorderDropDelegate: DropDelegate {
 
 private struct SpringboardDockDropDelegate: DropDelegate {
     let store: SpringboardLayoutStore
+    let validEntryIDs: Set<String>
 
     func performDrop(info: DropInfo) -> Bool {
-        guard store.isEditing, let id = store.draggingID else { return false }
+        guard store.isEditing, let id = store.draggingID, validEntryIDs.contains(id) else { return false }
         store.setDock(id, enabled: true)
         store.draggingID = nil
         return true
