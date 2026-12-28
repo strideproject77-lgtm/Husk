@@ -149,7 +149,7 @@ struct LiquidSpringboardView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
-                .rotationEffect(.degrees(layout.isEditing ? 1.1 : 0))
+                .modifier(SpringboardJiggle(active: layout.isEditing, phase: Double(abs(cell.id.hashValue % 100)) / 100))
             }
             .buttonStyle(.plain)
             .onDrag {
@@ -180,7 +180,7 @@ struct LiquidSpringboardView: View {
                 SpringboardIconButton(entry: entry)
             }
         }
-        .rotationEffect(.degrees(layout.isEditing ? 1.1 : 0))
+        .modifier(SpringboardJiggle(active: layout.isEditing, phase: Double(abs(entry.id.hashValue % 100)) / 100))
         .overlay(alignment: .topTrailing) {
             if layout.isEditing {
                 Image(systemName: layout.dockIDs.contains(entry.id) ? "pin.circle.fill" : "circle")
@@ -667,6 +667,23 @@ private struct SpringboardPhotoWallpaperPicker: View {
                     HuskLog.log("home", "Could not save wallpaper: \(error.localizedDescription)")
                 }
             }
+        }
+    }
+}
+
+/// iOS-style, continuously animated icon wobble while the Home Screen is editable.
+private struct SpringboardJiggle: ViewModifier {
+    let active: Bool
+    let phase: Double
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: 0.08, paused: !active)) { context in
+            let angle = active
+                ? sin(context.date.timeIntervalSinceReferenceDate * 13 + phase * 6.283) * 1.15
+                : 0
+            content
+                .rotationEffect(.degrees(angle))
+                .animation(.spring(response: 0.24, dampingFraction: 0.72), value: active)
         }
     }
 }
