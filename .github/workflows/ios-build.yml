@@ -74,18 +74,6 @@ jobs:
             cp "${{ runner.temp }}/HuskDerivedData/build.log" build/logs/xcodebuild.log
           fi
 
-      - name: Publish redacted log parts to main
-        if: always()
-        env:
-          HUSK_LOGS_GITHUB_TOKEN: ${{ github.token }}
-          HUSK_LOGS_REPOSITORY: ${{ github.repository }}
-          HUSK_LOGS_BRANCH: main
-        run: |
-          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
-          if [ -d build/logs ]; then
-            python3 scripts/publish_build_logs.py build/logs --builder github-actions || echo "::warning::Log snapshot upload failed; workflow artifacts remain available."
-          fi
-
       - name: Upload IPA, TIPA and build logs
         if: always()
         uses: actions/upload-artifact@v4
