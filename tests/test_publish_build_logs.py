@@ -16,7 +16,7 @@ class BuildLogPublisherTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(encoded).decode(), "x-access-token:example-token")
 
     def test_archive_keeps_each_build_and_latest_pointer(self):
-        payload = b"first line\\nsecond line\\n"
+        payload = b"first line\nsecond line\n"
         files = build_archive_files(payload, "codemagic", "abc123", "build-42",
                                     published_at="2026-12-29T00:00:00Z")
         prefix = ".build-logs/codemagic/builds/build-42"
