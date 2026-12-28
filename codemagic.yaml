@@ -74,4 +74,5 @@ workflows:
             set -euo pipefail
             ROOT="$CM_BUILD_DIR"
             mkdir -p "$ROOT/build/logs"
+            export PATH="$(brew --prefix python@3.12)/bin:$PATH"
             python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic
