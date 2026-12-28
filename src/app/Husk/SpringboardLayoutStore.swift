@@ -48,12 +48,20 @@ final class SpringboardLayoutStore: ObservableObject {
             nextOrder.append(entry.id)
         }
 
-        var nextFolders = folders.compactMap { folder -> SpringboardFolder? in
+        let nextFolders = folders.compactMap { folder -> SpringboardFolder? in
             let members = folder.memberIDs.filter { valid.contains($0) }
             guard members.count >= 2 else { return nil }
             var updated = folder
             updated.memberIDs = members
             return updated
+        }
+        for folder in folders where !nextFolders.contains(where: { $0.id == folder.id }) {
+            let remaining = folder.memberIDs.filter { valid.contains($0) }
+            if !remaining.isEmpty {
+                let oldIndex = orderedIDs.firstIndex(of: folder.id) ?? nextOrder.count
+                nextOrder.insert(contentsOf: remaining.filter { !nextOrder.contains($0) },
+                                 at: min(oldIndex, nextOrder.count))
+            }
         }
         let liveFolderIDs = Set(nextFolders.map(\.id))
         nextOrder = nextOrder.filter { !validFolderIDs.contains($0) || liveFolderIDs.contains($0) }
@@ -70,7 +78,8 @@ final class SpringboardLayoutStore: ObservableObject {
               let target = orderedIDs.firstIndex(of: targetID) else { return }
         var next = orderedIDs
         next.remove(at: source)
-        let insertion = min(target, next.count)
+        let adjustedTarget = source < target ? target - 1 : target
+        let insertion = min(max(adjustedTarget, 0), next.count)
         next.insert(sourceID, at: insertion)
         orderedIDs = next
         persist()
@@ -91,6 +100,7 @@ final class SpringboardLayoutStore: ObservableObject {
         guard members.count >= 2 else { return }
         let firstIndex = members.compactMap { orderedIDs.firstIndex(of: $0) }.min() ?? orderedIDs.count
         let folder = SpringboardFolder(name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Folder" : name, memberIDs: members)
+        dockIDs.removeAll { members.contains($0) }
         var next = orderedIDs.filter { !members.contains($0) }
         next.insert(folder.id, at: min(firstIndex, next.count))
         orderedIDs = next
