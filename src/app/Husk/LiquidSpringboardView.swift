@@ -16,6 +16,7 @@ struct LiquidSpringboardView: View {
     @State private var showingEditor = false
     @State private var showingAppLibrary = false
     @State private var selectedFolder: SpringboardFolder?
+    @FocusState private var searchFocused: Bool
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
@@ -59,6 +60,11 @@ struct LiquidSpringboardView: View {
             VStack(spacing: 0) {
                 SpringboardStatusBar(topInset: topInset)
                 topControls
+                if searchFocused || !query.isEmpty {
+                    searchSuggestions
+                        .padding(.horizontal, 22)
+                        .padding(.top, 8)
+                }
                 widgetStrip
                     .padding(.horizontal, 20)
                     .padding(.top, 17)
@@ -246,6 +252,7 @@ struct LiquidSpringboardView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.78))
                 TextField("Search apps and folders", text: $query)
+                    .focused($searchFocused)
                     .font(.system(size: 16))
                     .foregroundStyle(.white)
                     .tint(.white)
@@ -267,6 +274,52 @@ struct LiquidSpringboardView: View {
         }
         .padding(.horizontal, 22)
         .padding(.top, 7)
+    }
+
+    /// Recent launches and live library matches; never fabricated suggestion entries.
+    private var searchSuggestions: some View {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches: [SpringboardEntry]
+        if trimmed.isEmpty {
+            matches = layout.recentIDs.compactMap { entryMap[$0] }.prefix(5).map { $0 }
+        } else {
+            matches = entries
+                .filter { $0.title.localizedCaseInsensitiveContains(trimmed) }
+                .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+                .prefix(5)
+                .map { $0 }
+        }
+
+        return Group {
+            if !matches.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(matches) { entry in
+                        Button {
+                            searchFocused = false
+                            query = ""
+                            entry.open()
+                        } label: {
+                            VStack(spacing: 5) {
+                                SpringboardIconArt(entry: entry, size: 34)
+                                    .frame(width: 36, height: 36)
+                                Text(entry.title)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 64)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .huskLiquidGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .accessibilityLabel(trimmed.isEmpty ? "Recently opened apps" : "Search suggestions")
+            }
+        }
     }
 
     private var widgetStrip: some View {
