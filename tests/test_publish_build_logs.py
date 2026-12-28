@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publish_build_logs import MAX_PART_BYTES, redact, split_bytes
+from publish_build_logs import MAX_PART_BYTES, collect_logs, redact, split_bytes
 
 
 class BuildLogPublisherTests(unittest.TestCase):
@@ -35,6 +35,35 @@ class BuildLogPublisherTests(unittest.TestCase):
         self.assertNotIn(b"ghp_123456789012345678901234", result)
         self.assertIn(b"[REDACTED]", result)
 
+
+    def test_redacts_authorization_and_all_supported_secret_formats(self):
+        source = (
+            "Authorization: Bearer bearer-secret-value\n"
+            "github_pat_123456789012345678901234\n"
+            "password=hunter2 api_key=key-value\n"
+            "AKIA1234567890ABCDEF\n"
+        ).encode()
+        result = redact(source)
+        for secret in (b"bearer-secret-value", b"github_pat_123456789012345678901234",
+                       b"hunter2", b"key-value", b"AKIA1234567890ABCDEF"):
+            self.assertNotIn(secret, result)
+
+    def test_collect_logs_uses_real_newlines_and_redacts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "build.log").write_text("first line\npassword=secret-value\n", encoding="utf-8")
+            result = collect_logs(root)
+            self.assertIn(b"\n========== build.log ==========\n", result)
+            self.assertIn(b"first line\n", result)
+            self.assertNotIn(b"secret-value", result)
+
+    def test_collect_logs_refuses_missing_or_empty_directory(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaises(ValueError):
+                collect_logs(root)
 
 if __name__ == "__main__":
     unittest.main()
