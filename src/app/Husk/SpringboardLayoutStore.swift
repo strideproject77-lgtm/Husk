@@ -59,8 +59,9 @@ final class SpringboardLayoutStore: ObservableObject {
             let remaining = folder.memberIDs.filter { valid.contains($0) }
             if !remaining.isEmpty {
                 let oldIndex = orderedIDs.firstIndex(of: folder.id) ?? nextOrder.count
-                nextOrder.insert(contentsOf: remaining.filter { !nextOrder.contains($0) },
-                                 at: min(oldIndex, nextOrder.count))
+                let restored = remaining.filter { !nextOrder.contains($0) }
+                let insertionIndex = min(oldIndex, nextOrder.count)
+                nextOrder.insert(contentsOf: restored, at: insertionIndex)
             }
         }
         let liveFolderIDs = Set(nextFolders.map(\.id))
@@ -95,8 +96,8 @@ final class SpringboardLayoutStore: ObservableObject {
     }
 
     func createFolder(name: String, memberIDs: [String]) {
-        let members = Array(NSOrderedSet(array: memberIDs).array as? [String] ?? memberIDs)
-            .filter { orderedIDs.contains($0) }
+        var seen = Set<String>()
+        let members = memberIDs.filter { seen.insert($0).inserted && orderedIDs.contains($0) }
         guard members.count >= 2 else { return }
         let firstIndex = members.compactMap { orderedIDs.firstIndex(of: $0) }.min() ?? orderedIDs.count
         let folder = SpringboardFolder(name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Folder" : name, memberIDs: members)
