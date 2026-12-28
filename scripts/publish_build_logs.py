@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Redact and archive build logs; CodeMagic runs are retained on their own branch."""
+"""Redact and archive CodeMagic build logs on the dedicated Husk log branch.
 
+Authentication intentionally matches Stride's proven Git HTTPS push flow:
+x-access-token:<PAT> over HTTP Basic via git's http.extraheader. The token is
+never placed in the remote URL or printed in diagnostics.
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,10 +13,10 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 MAX_PART_BYTES = 4 * 1024 * 1024
@@ -48,106 +52,122 @@ def collect_logs(directory: Path) -> bytes:
             continue
         if path.suffix.lower() not in {".log", ".txt", ".json", ".out"}:
             continue
-        sections.extend((b"\n========== " + path.relative_to(directory).as_posix().encode() + b" ==========\n",
-                         redact(path.read_bytes()), b"\n"))
+        sections.extend((
+            b"\n========== " + path.relative_to(directory).as_posix().encode() + b" ==========\n",
+            redact(path.read_bytes()), b"\n",
+        ))
     payload = b"".join(sections)
     if not payload.strip():
         raise ValueError("no non-empty log content found; refusing to publish an empty snapshot")
     return payload
 
 
-class GitHub:
-    def __init__(self, token: str, repository: str):
-        self.token = token
+def build_archive_files(payload: bytes, builder: str, commit: str, build_id: str,
+                        published_at: str | None = None) -> dict[str, bytes]:
+    if builder != "codemagic":
+        raise ValueError("only CodeMagic logs may be archived by this publisher")
+    safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", build_id).strip(".-")
+    if not safe_id:
+        safe_id = hashlib.sha256(payload).hexdigest()[:16]
+    prefix = f"{LOG_PREFIX}/codemagic/builds/{safe_id}"
+    chunks = split_bytes(payload)
+    parts = []
+    files: dict[str, bytes] = {}
+    for index, chunk in enumerate(chunks, start=1):
+        path = f"{prefix}/part-{index:03d}.log"
+        parts.append({"path": path, "bytes": len(chunk), "sha256": hashlib.sha256(chunk).hexdigest()})
+        files[path] = chunk
+
+    published_at = published_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    metadata = {
+        "schema_version": 1, "project": "Husk", "builder": builder,
+        "source_commit": commit, "build_id": build_id, "published_at": published_at,
+        "aggregate_bytes": len(payload),
+        "aggregate_lines": payload.count(b"\n") + (1 if payload and not payload.endswith(b"\n") else 0),
+        "aggregate_sha256": hashlib.sha256(payload).hexdigest(),
+        "max_part_bytes": MAX_PART_BYTES, "part_count": len(parts), "parts": parts,
+    }
+    files[f"{prefix}/metadata.json"] = json.dumps(metadata, indent=2, sort_keys=True).encode()
+    files[f"{LOG_PREFIX}/codemagic/latest.json"] = json.dumps({
+        "project": "Husk", "builder": "codemagic", "build_id": build_id,
+        "source_commit": commit, "metadata_path": f"{prefix}/metadata.json",
+        "published_at": published_at,
+    }, indent=2, sort_keys=True).encode()
+    return files
+
+
+def git_auth_header(token: str) -> str:
+    encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+    return f"AUTHORIZATION: basic {encoded}"
+
+
+class GitPublisher:
+    def __init__(self, token: str, repository: str, branch: str):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+            raise ValueError("HUSK_LOGS_REPOSITORY must be in owner/repository form")
+        if branch != "husk-codemagic-logs":
+            raise ValueError("CodeMagic logs must be published to husk-codemagic-logs")
         self.repository = repository
-        self.root = f"https://api.github.com/repos/{repository}"
+        self.branch = branch
+        self.remote = f"https://github.com/{repository}.git"
+        self.header = git_auth_header(token)
 
-    def request(self, method: str, path: str, body: dict | None = None) -> dict:
-        data = json.dumps(body).encode() if body is not None else None
-        request = urllib.request.Request(
-            self.root + path, data=data, method=method,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "Husk-CodeMagic-Build-Log-Uploader",
-                **({"Content-Type": "application/json"} if data is not None else {}),
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=90) as response:
-                raw = response.read().decode()
-                return json.loads(raw) if raw else {}
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", errors="replace")[:1000]
-            if error.code == 403:
-                raise RuntimeError(
-                    "GitHub rejected log upload with HTTP 403. The token must have "
-                    "repository access and Contents: Read and write permission "
-                    "(fine-grained PAT), or classic PAT 'repo' scope; verify that "
-                    "the token is authorized for strideproject77-lgtm/Husk. "
-                    f"GitHub response: {detail}"
-                ) from error
-            raise RuntimeError(f"GitHub API HTTP {error.code}: {detail}") from error
+    def git(self, cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        command = ["git", "-c", f"http.extraheader={self.header}", *args]
+        result = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, check=False)
+        if check and result.returncode:
+            detail = (result.stderr or result.stdout).strip()[-3000:]
+            raise RuntimeError(f"Git operation '{' '.join(args[:2])}' failed "
+                               f"(exit {result.returncode}): {detail}")
+        return result
 
-    def publish(self, payload: bytes, builder: str, commit: str, build_id: str) -> str:
-        safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", build_id).strip(".-") or hashlib.sha256(payload).hexdigest()[:16]
-        if builder != "codemagic":
-            raise ValueError("only CodeMagic logs may be archived by this publisher")
-        branch = os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs")
-        prefix = f"{LOG_PREFIX}/codemagic/builds/{safe_id}"
-        latest_path = f"{LOG_PREFIX}/codemagic/latest.json"
+    def publish(self, files: dict[str, bytes], build_id: str) -> str:
+        with tempfile.TemporaryDirectory(prefix="husk-log-publish-") as temporary:
+            work = Path(temporary)
+            self.git(work, "init", "--initial-branch", self.branch)
+            self.git(work, "config", "user.name", "Husk CodeMagic Log Publisher")
+            self.git(work, "config", "user.email", "husk-codemagic-logs@users.noreply.github.com")
+            self.git(work, "remote", "add", "origin", self.remote)
 
-        chunks = split_bytes(payload)
-        parts = [{
-            "path": f"{prefix}/part-{index:03d}.log",
-            "bytes": len(chunk),
-            "sha256": hashlib.sha256(chunk).hexdigest(),
-            "data": chunk,
-        } for index, chunk in enumerate(chunks, start=1)]
-        published_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        metadata = {
-            "schema_version": 1, "project": "Husk", "builder": builder,
-            "source_commit": commit, "build_id": build_id, "published_at": published_at,
-            "aggregate_bytes": len(payload),
-            "aggregate_lines": payload.count(b"\n") + (1 if payload and not payload.endswith(b"\n") else 0),
-            "aggregate_sha256": hashlib.sha256(payload).hexdigest(),
-            "max_part_bytes": MAX_PART_BYTES, "part_count": len(parts),
-            "parts": [{key: value for key, value in part.items() if key != "data"} for part in parts],
-        }
-        files = [(f"{prefix}/metadata.json", json.dumps(metadata, indent=2, sort_keys=True).encode())]
-        files.extend((part["path"], part["data"]) for part in parts)
-        if latest_path:
-            files.append((latest_path, json.dumps({
-                "project": "Husk", "builder": "codemagic", "build_id": build_id,
-                "source_commit": commit, "metadata_path": f"{prefix}/metadata.json",
-                "published_at": published_at,
-            }, indent=2, sort_keys=True).encode()))
+            probe = self.git(work, "ls-remote", "--exit-code", "--heads", "origin",
+                             f"refs/heads/{self.branch}", check=False)
+            if probe.returncode == 0 and probe.stdout.strip():
+                self.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{self.branch}")
+                self.git(work, "checkout", "-B", self.branch, "FETCH_HEAD")
+            elif probe.returncode != 2:
+                detail = (probe.stderr or probe.stdout).strip()[-3000:]
+                raise RuntimeError(f"Cannot inspect destination branch {self.branch} "
+                                   f"(git ls-remote exit {probe.returncode}): {detail}")
 
-        # Append an immutable build directory; only latest.json is replaced.
-        for attempt in range(1, 4):
-            ref = self.request("GET", f"/git/ref/heads/{branch}")
-            parent = ref["object"]["sha"]
-            current = self.request("GET", f"/git/trees/{parent}?recursive=1")
-            entries = []
-            for path, content in files:
-                blob = self.request("POST", "/git/blobs", {
-                    "content": base64.b64encode(content).decode("ascii"), "encoding": "base64",
-                })
-                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-            tree = self.request("POST", "/git/trees", {"base_tree": current["sha"], "tree": entries})
-            commit_obj = self.request("POST", "/git/commits", {
-                "message": f"{builder} logs: archive build {safe_id}",
-                "tree": tree["sha"], "parents": [parent],
-            })
-            try:
-                self.request("PATCH", f"/git/refs/heads/{branch}", {"sha": commit_obj["sha"], "force": False})
-                return commit_obj.get("html_url", f"https://github.com/{self.repository}/tree/{branch}/{prefix}")
-            except RuntimeError:
+            for attempt in range(1, 4):
+                for relative, content in files.items():
+                    destination = work / relative
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(content)
+                self.git(work, "add", "--all")
+                status = self.git(work, "status", "--porcelain")
+                if not status.stdout.strip():
+                    raise RuntimeError(f"Build {build_id} produced no new archive changes")
+                self.git(work, "commit", "-m", f"codemagic logs: archive build {build_id}")
+                push = self.git(work, "push", "origin", f"HEAD:refs/heads/{self.branch}", check=False)
+                if push.returncode == 0:
+                    return (f"https://github.com/{self.repository}/tree/{self.branch}/"
+                            f"{LOG_PREFIX}/codemagic/builds/{build_id}")
                 if attempt == 3:
-                    raise
-                time.sleep(attempt)
-        raise RuntimeError(f"could not publish logs to {branch} after three attempts")
+                    detail = (push.stderr or push.stdout).strip()[-3000:]
+                    raise RuntimeError(f"Git push to {self.branch} failed after {attempt} attempts "
+                                       f"(exit {push.returncode}): {detail}")
+
+                # Another CodeMagic run may have advanced the branch. Refresh its
+                # tip, then replay this build's immutable archive and latest pointer.
+                fetch = self.git(work, "fetch", "--no-tags", "origin",
+                                 f"refs/heads/{self.branch}", check=False)
+                if fetch.returncode:
+                    detail = (fetch.stderr or fetch.stdout).strip()[-3000:]
+                    raise RuntimeError(f"Push failed and destination branch could not be refreshed: {detail}")
+                self.git(work, "checkout", "-B", self.branch, "FETCH_HEAD")
+            raise RuntimeError("unreachable: log publication retry loop exhausted")
 
 
 def main() -> int:
@@ -157,16 +177,18 @@ def main() -> int:
     args = parser.parse_args()
     token = os.environ.get("HUSK_LOGS_GITHUB_TOKEN", "")
     repository = os.environ.get("HUSK_LOGS_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY", "")
-    if not token or "/" not in repository:
-        parser.error("set HUSK_LOGS_GITHUB_TOKEN and HUSK_LOGS_REPOSITORY (or GITHUB_REPOSITORY)")
-    if os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs") != "husk-codemagic-logs":
-        parser.error("CodeMagic logs must be published to husk-codemagic-logs")
+    branch = os.environ.get("HUSK_LOGS_BRANCH", "husk-codemagic-logs")
+    if not token:
+        parser.error("CodeMagic environment group 'husk-ios' must define HUSK_LOGS_GITHUB_TOKEN")
+    if not repository:
+        parser.error("HUSK_LOGS_REPOSITORY is missing")
     try:
         payload = collect_logs(args.log_directory)
-        commit = os.environ.get("CM_COMMIT")
+        commit = os.environ.get("CM_COMMIT") or "unknown"
         build_id = os.environ.get("CM_BUILD_ID") or os.environ.get("CM_BUILD_NUMBER")
         build_id = build_id or f"unknown-{int(time.time())}"
-        url = GitHub(token, repository).publish(payload, args.builder, commit or "unknown", build_id)
+        files = build_archive_files(payload, args.builder, commit, build_id)
+        url = GitPublisher(token, repository, branch).publish(files, build_id)
     except Exception as error:
         print(f"ERROR: build-log publication failed: {error}", file=sys.stderr)
         return 1
