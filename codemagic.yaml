@@ -17,8 +17,8 @@ workflows:
     environment:
       vars:
         HUSK_LOGS_REPOSITORY: strideproject77-lgtm/Husk
-        HUSK_LOGS_BRANCH: main
-        HUSK_LOGS_PATH: .build-logs/codemagic/latest
+        HUSK_LOGS_BRANCH: husk-codemagic-logs
+        HUSK_LOGS_PATH: .build-logs/codemagic/builds
         HUSK_KERNARIUM: "0"
       xcode: "26.2"
       cocoapods: default
@@ -42,7 +42,7 @@ workflows:
           export PATH="$(brew --prefix python@3.12)/bin:$PATH"
           python3 -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
 
-      - name: Build Husk IPA and TrollStore TIPA
+      - name: Build, validate and archive this CodeMagic run
         script: |
           set -Eeuo pipefail
           export PATH="$(brew --prefix python@3.12)/bin:$PATH"
@@ -50,27 +50,32 @@ workflows:
           mkdir -p "$ROOT/build/logs"
           export DD="$ROOT/build/derived-data"
           exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
-          status=0
+
           finish_build() {
-            status=$?
+            build_status=$?
             trap - EXIT
             set +e
-            python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic || echo "WARNING: log snapshot upload failed; CodeMagic artifacts remain available."
-            exit "$status"
+            echo "CodeMagic build finished with status: $build_status"
+            python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic
+            upload_status=$?
+            if [ "$build_status" -eq 0 ] && [ "$upload_status" -ne 0 ]; then
+              build_status="$upload_status"
+            fi
+            exit "$build_status"
           }
           trap finish_build EXIT
 
           echo "Husk CodeMagic build"
           echo "Repository: $HUSK_LOGS_REPOSITORY"
-          echo "Branch: ${CM_BRANCH:-unknown}"
-          echo "Commit: ${CM_COMMIT:-unknown}"
-          echo "Build: ${CM_BUILD_NUMBER:-unknown}"
-          test "${CM_BRANCH:-}" = "main" || { echo "Refusing to build a non-main branch."; exit 1; }
+          echo "Source branch: ${CM_BRANCH:-unknown}"
+          echo "Source commit: ${CM_COMMIT:-unknown}"
+          echo "CodeMagic build ID: ${CM_BUILD_ID:-${CM_BUILD_NUMBER:-unknown}}"
+          echo "Log destination branch: $HUSK_LOGS_BRANCH"
+          test "${CM_BRANCH:-}" = "main" || { echo "Refusing to build a non-main source branch."; exit 1; }
+
           ./scripts/ci_build.sh build/Husk.ipa
 
-      - name: Validate generated packages
-        script: |
-          set -euo pipefail
+          echo "Validating generated IPA and TIPA archives"
           test -s build/Husk.ipa
           test -s build/Husk.tipa
           unzip -t build/Husk.ipa
