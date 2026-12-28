@@ -81,7 +81,7 @@ ranlib = ['$RANLIB']
 strip = ['$STRIP', '-x']
 pkg-config = ['$PKG_CONFIG']
 pkgconfig = ['$PKG_CONFIG']
-python = ['$(command -v python3)']
+python = ['${PYTHON3_BIN:-$(command -v python3)}']
 [host_machine]
 system = '$system'
 EOF
