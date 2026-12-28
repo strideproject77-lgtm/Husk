@@ -80,6 +80,14 @@ class GitHub:
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")[:1000]
+            if error.code == 403:
+                raise RuntimeError(
+                    "GitHub rejected log upload with HTTP 403. The token must have "
+                    "repository access and Contents: Read and write permission "
+                    "(fine-grained PAT), or classic PAT 'repo' scope; verify that "
+                    "the token is authorized for strideproject77-lgtm/Husk. "
+                    f"GitHub response: {detail}"
+                ) from error
             raise RuntimeError(f"GitHub API HTTP {error.code}: {detail}") from error
 
     def publish(self, payload: bytes, builder: str, commit: str, build_id: str) -> str:
