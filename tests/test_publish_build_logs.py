@@ -12,8 +12,9 @@ class BuildLogPublisherTests(unittest.TestCase):
     def test_git_auth_matches_stride_https_basic_scheme_without_url_credentials(self):
         import base64
         header = git_auth_header("example-token")
-        scheme, encoded = header.split(" ", 1)
+        scheme, auth_type, encoded = header.split(" ", 2)
         self.assertEqual(scheme, "AUTHORIZATION:")
+        self.assertEqual(auth_type, "basic")
         self.assertEqual(base64.b64decode(encoded).decode(), "x-access-token:example-token")
 
     def test_archive_keeps_each_build_and_latest_pointer(self):
