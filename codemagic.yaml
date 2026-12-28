@@ -24,12 +24,28 @@ workflows:
       cocoapods: default
 
     scripts:
-      - name: Install build tools
+      - name: Build Husk and archive every CodeMagic run
         script: |
-          set -euo pipefail
+          set -Eeuo pipefail
           ROOT="$CM_BUILD_DIR"
           mkdir -p "$ROOT/build/logs"
+          export DD="$ROOT/build/derived-data"
           exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
+
+          finish_build() {
+            build_status=$?
+            trap - EXIT
+            set +e
+            echo "CodeMagic build finished with status: $build_status"
+            python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic
+            upload_status=$?
+            if [ "$build_status" -eq 0 ] && [ "$upload_status" -ne 0 ]; then
+              build_status="$upload_status"
+            fi
+            exit "$build_status"
+          }
+          trap finish_build EXIT
+
           export HOMEBREW_NO_AUTO_UPDATE=1
           export HOMEBREW_NO_INSTALL_CLEANUP=1
           brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm python@3.12
@@ -39,23 +55,8 @@ workflows:
           xcodebuild -version
           xcodegen --version
 
-      - name: Test log redaction and chunk integrity
-        script: |
-          set -euo pipefail
-          ROOT="$CM_BUILD_DIR"
-          mkdir -p "$ROOT/build/logs"
-          exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
-          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
+          echo "Running build-log redaction and chunk-integrity tests"
           python3 -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
-
-      - name: Build and validate Husk IPA and TrollStore TIPA
-        script: |
-          set -Eeuo pipefail
-          ROOT="$CM_BUILD_DIR"
-          mkdir -p "$ROOT/build/logs"
-          exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
-          export PATH="$(brew --prefix python@3.12)/bin:$PATH"
-          export DD="$ROOT/build/derived-data"
 
           echo "Husk CodeMagic build"
           echo "Repository: $HUSK_LOGS_REPOSITORY"
@@ -73,6 +74,7 @@ workflows:
           unzip -t build/Husk.ipa
           unzip -t build/Husk.tipa
           shasum -a 256 build/Husk.ipa build/Husk.tipa | tee build/logs/package-sha256.txt
+
     artifacts:
       - build/Husk.ipa
       - build/Husk.tipa
