@@ -1,0 +1,91 @@
+name: Husk iOS IPA Builder
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - ".build-logs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: husk-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-ipa:
+    name: Build and validate Husk IPA + TIPA
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Husk main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Select stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install native build dependencies
+        run: |
+          set -euo pipefail
+          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm
+          xcodebuild -version
+          xcodegen --version || brew install xcodegen
+
+      - name: Verify source and build prerequisites
+        run: |
+          set -euo pipefail
+          test -x scripts/ci_build.sh
+          test -x scripts/package_ipa.sh
+          test -s src/app/project.yml
+          echo "Source commit: $GITHUB_SHA"
+          echo "Builder: GitHub Actions"
+          echo "Note: the PS4 layer requires the external Bachata-S4 and husk-fex source trees."
+
+      - name: Build full Husk IPA and TrollStore TIPA
+        env:
+          DD: ${{ runner.temp }}/HuskDerivedData
+          HUSK_KERNARIUM: "0"
+        run: |
+          set -Eeuo pipefail
+          mkdir -p build/logs
+          set -o pipefail
+          ./scripts/ci_build.sh build/Husk.ipa 2>&1 | tee build/logs/github-actions-build.log
+
+      - name: Collect Xcode build log
+        if: always()
+        run: |
+          mkdir -p build/logs
+          if [ -f "${{ runner.temp }}/HuskDerivedData/build.log" ]; then
+            cp "${{ runner.temp }}/HuskDerivedData/build.log" build/logs/xcodebuild.log
+          fi
+
+      - name: Publish redacted log parts to main
+        if: always()
+        env:
+          HUSK_LOGS_GITHUB_TOKEN: ${{ github.token }}
+          HUSK_LOGS_REPOSITORY: ${{ github.repository }}
+          HUSK_LOGS_BRANCH: main
+        run: |
+          if [ -d build/logs ]; then
+            python3 scripts/publish_build_logs.py build/logs --builder github-actions || echo "::warning::Log snapshot upload failed; workflow artifacts remain available."
+          fi
+
+      - name: Upload IPA, TIPA and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Husk-iOS-Build-${{ github.run_number }}
+          path: |
+            build/Husk.ipa
+            build/Husk.tipa
+            build/logs/**
+            ${{ runner.temp }}/HuskDerivedData/build.log
+          if-no-files-found: warn
+          retention-days: 14

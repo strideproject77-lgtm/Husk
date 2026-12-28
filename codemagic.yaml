@@ -1,0 +1,81 @@
+workflows:
+  husk-ios:
+    name: Husk iOS IPA Builder
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $HOME/.rustup/toolchains
+        - build/ios-arm64
+        - build/java-runtime
+        - third_party/build
+        - third_party/sources
+
+    environment:
+      vars:
+        HUSK_LOGS_REPOSITORY: strideproject77-lgtm/Husk
+        HUSK_LOGS_BRANCH: main
+        HUSK_LOGS_PATH: .build-logs/codemagic/latest
+        HUSK_KERNARIUM: "0"
+      xcode: "26.2"
+      cocoapods: default
+
+    scripts:
+      - name: Install build tools
+        script: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodebuild -version
+          xcodegen --version
+
+      - name: Build Husk IPA and TrollStore TIPA
+        script: |
+          set -Eeuo pipefail
+          ROOT="$CM_BUILD_DIR"
+          mkdir -p "$ROOT/build/logs"
+          export DD="$ROOT/build/derived-data"
+          exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
+          status=0
+          finish_build() {
+            status=$?
+            trap - EXIT
+            set +e
+            python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic || echo "WARNING: log snapshot upload failed; CodeMagic artifacts remain available."
+            exit "$status"
+          }
+          trap finish_build EXIT
+
+          echo "Husk CodeMagic build"
+          echo "Repository: $HUSK_LOGS_REPOSITORY"
+          echo "Branch: ${CM_BRANCH:-unknown}"
+          echo "Commit: ${CM_COMMIT:-unknown}"
+          echo "Build: ${CM_BUILD_NUMBER:-unknown}"
+          test "${CM_BRANCH:-}" = "main" || { echo "Refusing to build a non-main branch."; exit 1; }
+          ./scripts/ci_build.sh build/Husk.ipa
+
+      - name: Validate generated packages
+        script: |
+          set -euo pipefail
+          test -s build/Husk.ipa
+          test -s build/Husk.tipa
+          unzip -t build/Husk.ipa
+          unzip -t build/Husk.tipa
+          shasum -a 256 build/Husk.ipa build/Husk.tipa | tee build/logs/package-sha256.txt
+
+    artifacts:
+      - build/Husk.ipa
+      - build/Husk.tipa
+      - build/logs/**/*
+      - build/derived-data/build.log
+
+    publishing:
+      email:
+        notify:
+          success: true
+          failure: true

@@ -72,3 +72,10 @@ The PS4 layer is the one piece `ci_build.sh` does not build: `libhuskps4.dylib` 
 ## Licence
 
 GPL-2.0-or-later. Husk links QEMU (GPLv2), so the shipped binary is a combined GPLv2 work. It cannot go on the App Store. See [docs/01-licensing.md](docs/01-licensing.md).
+
+
+## Automated iOS builds
+
+Husk includes two independent real IPA builders: GitHub Actions on `main`, and a manually started CodeMagic fallback for queued or unavailable GitHub macOS runners. Both produce and validate `Husk.ipa` and `Husk.tipa`, then retain downloadable build logs. Setup, token permissions, log-part reconstruction and external prerequisites are documented in [Build automation](docs/BUILD_AUTOMATION.md).
+
+Build logs are redacted, split into checksum-verified 4 MiB parts, and stored under `.build-logs/` on `main`; no extra log branch is created. The workflow ignores log-only commits to prevent recursive builds.
