@@ -176,12 +176,14 @@ stage_qemu() {
     local log="$LOGS/qemu.log"
     done_stage qemu && { echo "[skip] qemu"; return 0; }
     apply_patch qemu-10.0.12-utm qemu-10.0.12-utm.patch
-    # QEMU's configure writes a cross file whose host is darwin/aarch64, the
-    # same as an Apple Silicon build machine, so Meson assumes it can run the
-    # iOS sanity-check binary. Newer macOS/Xcode refuse to launch it and setup
-    # dies with "Executables created by c compiler ... are not runnable".
-    # QEMU's meson.build never calls cc.run(), so declare that target
-    # binaries need a wrapper and Meson skips running them.
+    # QEMU is cross-compiling iOS code on an Apple Silicon macOS build
+    # machine. Its Meson cross file describes the iOS target compiler, while
+    # Meson also needs a native build-machine C compiler for generators such
+    # as target/hexagon/gen_semantics.c. --host-cc writes that native compiler
+    # into QEMU's config-meson.native; without it Meson reports:
+    # "No build machine compiler for target/hexagon/gen_semantics.c".
+    # Keep needs_exe_wrapper in the cross file so iOS test binaries are never
+    # executed on the macOS builder.
     grep -q 'needs_exe_wrapper = true' "$dir/configure" || \
         sed -i '' 's|^  echo "\[properties\]" >> \$cross$|&\
   echo "needs_exe_wrapper = true" >> $cross|' "$dir/configure"
@@ -191,6 +193,7 @@ stage_qemu() {
       && ../configure \
             --prefix="$PREFIX" \
             --cross-prefix="" \
+            --host-cc="$(xcrun --sdk macosx --find clang)" \
             --target-list=aarch64-softmmu \
             --enable-shared-lib \
             --with-coroutine=libucontext \
