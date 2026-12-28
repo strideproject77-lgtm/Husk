@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publish_build_logs import (MAX_PART_BYTES, build_archive_files, collect_logs,\n                                git_auth_header, redact, split_bytes)
+from publish_build_logs import (MAX_PART_BYTES, build_archive_files, collect_logs,
+                                git_auth_header, redact, split_bytes)
 
 
 class BuildLogPublisherTests(unittest.TestCase):
