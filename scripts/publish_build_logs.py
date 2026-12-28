@@ -22,10 +22,10 @@ LOG_PREFIX = ".build-logs"
 def redact(data: bytes) -> bytes:
     text = data.decode("utf-8", errors="replace")
     patterns = [
-        (re.compile(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s]+"), r"\\1[REDACTED]"),
-        (re.compile(r"(?i)\\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b"), "[REDACTED_GITHUB_TOKEN]"),
-        (re.compile(r"(?i)(\\b(?:token|password|passwd|client_secret|api[_-]?key)\\b\\s*[:=]\\s*)[^\\s,;]+"), r"\\1[REDACTED]"),
-        (re.compile(r"\\bAKIA[0-9A-Z]{16}\\b"), "[REDACTED_AWS_KEY]"),
+        (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s]+"), r"\1[REDACTED]"),
+        (re.compile(r"(?i)\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "[REDACTED_GITHUB_TOKEN]"),
+        (re.compile(r"(?i)(\b(?:token|password|passwd|client_secret|api[_-]?key)\b\s*[:=]\s*)[^\s,;]+"), r"\1[REDACTED]"),
+        (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
         (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), "[REDACTED_PRIVATE_KEY]"),
     ]
     for pattern, replacement in patterns:
@@ -48,8 +48,8 @@ def collect_logs(directory: Path) -> bytes:
             continue
         if path.suffix.lower() not in {".log", ".txt", ".json", ".out"}:
             continue
-        sections.extend((b"\\n========== " + path.relative_to(directory).as_posix().encode() + b" ==========\\n",
-                         redact(path.read_bytes()), b"\\n"))
+        sections.extend((b"\n========== " + path.relative_to(directory).as_posix().encode() + b" ==========\n",
+                         redact(path.read_bytes()), b"\n"))
     payload = b"".join(sections)
     if not payload.strip():
         raise ValueError("no non-empty log content found; refusing to publish an empty snapshot")
@@ -105,7 +105,7 @@ class GitHub:
             "schema_version": 1, "project": "Husk", "builder": builder,
             "source_commit": commit, "build_id": build_id, "published_at": published_at,
             "aggregate_bytes": len(payload),
-            "aggregate_lines": payload.count(b"\\n") + (1 if payload and not payload.endswith(b"\\n") else 0),
+            "aggregate_lines": payload.count(b"\n") + (1 if payload and not payload.endswith(b"\n") else 0),
             "aggregate_sha256": hashlib.sha256(payload).hexdigest(),
             "max_part_bytes": MAX_PART_BYTES, "part_count": len(parts),
             "parts": [{key: value for key, value in part.items() if key != "data"} for part in parts],
