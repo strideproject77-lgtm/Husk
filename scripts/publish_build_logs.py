@@ -101,6 +101,20 @@ def git_auth_header(token: str) -> str:
     return f"AUTHORIZATION: basic {encoded}"
 
 
+def github_permission_hint(detail: str) -> str:
+    lowered = detail.lower()
+    denied = "403" in lowered or ("permission to " in lowered and "denied" in lowered)
+    if not denied:
+        return ""
+    return (
+        " GitHub rejected the log-branch write (HTTP 403). Verify that "
+        "HUSK_LOGS_GITHUB_TOKEN is set in CodeMagic's 'husk-ios' environment "
+        "group, and that the token is authorized for strideproject77-lgtm/Husk "
+        "with repository Contents: Read and write. Updating GitHub Actions "
+        "repository secrets alone does not update CodeMagic environment groups."
+    )
+
+
 class GitPublisher:
     def __init__(self, token: str, repository: str, branch: str):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
@@ -156,8 +170,9 @@ class GitPublisher:
                             f"{LOG_PREFIX}/codemagic/builds/{build_id}")
                 if attempt == 3:
                     detail = (push.stderr or push.stdout).strip()[-3000:]
+                    hint = github_permission_hint(detail)
                     raise RuntimeError(f"Git push to {self.branch} failed after {attempt} attempts "
-                                       f"(exit {push.returncode}): {detail}")
+                                       f"(exit {push.returncode}): {detail}{hint}")
 
                 # Another CodeMagic run may have advanced the branch. Refresh its
                 # tip, then replay this build's immutable archive and latest pointer.
