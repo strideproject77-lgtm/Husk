@@ -32,6 +32,31 @@ workflows:
           ROOT="$CM_BUILD_DIR"
           mkdir -p "$ROOT/build/logs"
           export DD="$ROOT/build/derived-data"
+
+          # Publish logs on BOTH success and failure. Keep the build's original
+          # exit status; if the build succeeded but publishing failed, fail the
+          # workflow so a missing archive is never silently reported as success.
+          publish_logs_on_exit() {
+            local build_status=$?
+            trap - EXIT
+            set +e
+            echo "CodeMagic build exited with status: $build_status"
+            if [ -x "$(command -v python3 2>/dev/null)" ]; then
+              python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic
+              local publish_status=$?
+              if [ "$publish_status" -ne 0 ]; then
+                echo "ERROR: CodeMagic log publication failed (status $publish_status)." >&2
+                if [ "$build_status" -eq 0 ]; then
+                  build_status="$publish_status"
+                fi
+              fi
+            else
+              echo "ERROR: Python 3 unavailable; cannot publish CodeMagic logs." >&2
+              if [ "$build_status" -eq 0 ]; then build_status=127; fi
+            fi
+            exit "$build_status"
+          }
+          trap publish_logs_on_exit EXIT
           exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
 
           export HOMEBREW_NO_AUTO_UPDATE=1
@@ -79,12 +104,5 @@ workflows:
       - build/logs/**/*
       - build/derived-data/build.log
 
-    publishing:
-      scripts:
-        - name: Archive every CodeMagic run on the dedicated logs branch
-          script: |
-            set -euo pipefail
-            ROOT="$CM_BUILD_DIR"
-            mkdir -p "$ROOT/build/logs"
-            export PATH="$(brew --prefix python@3.12)/bin:$PATH"
-            python3 "$ROOT/scripts/publish_build_logs.py" "$ROOT/build/logs" --builder codemagic
+    # Log publication is handled by the EXIT trap above, not by publishing:
+    # CodeMagic publishing hooks may be skipped when a build script fails.
