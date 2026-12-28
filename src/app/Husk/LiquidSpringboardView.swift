@@ -17,6 +17,7 @@ struct LiquidSpringboardView: View {
     @State private var showingAppLibrary = false
     @State private var selectedFolder: SpringboardFolder?
     @FocusState private var searchFocused: Bool
+    @Namespace private var folderNamespace
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
@@ -115,7 +116,7 @@ struct LiquidSpringboardView: View {
             SpringboardAppLibrarySheet(entries: entries)
         }
         .sheet(item: $selectedFolder) { folder in
-            SpringboardFolderSheet(folder: folder, entries: entries)
+            SpringboardFolderSheet(folder: folder, entries: entries, namespace: folderNamespace)
         }
     }
 
@@ -140,6 +141,7 @@ struct LiquidSpringboardView: View {
             Button { selectedFolder = folder } label: {
                 VStack(spacing: Springboard.Metrics.labelGap) {
                     SpringboardFolderArtwork(folder: folder, entries: entryMap)
+                        .matchedGeometryEffect(id: folder.id, in: folderNamespace)
                         .frame(width: Springboard.Metrics.icon, height: Springboard.Metrics.icon)
                     Text(folder.name)
                         .font(.system(size: Springboard.Metrics.label, weight: .medium))
@@ -488,6 +490,7 @@ private struct SpringboardAppLibrarySheet: View {
 private struct SpringboardFolderArtwork: View {
     let folder: SpringboardFolder
     let entries: [String: SpringboardEntry]
+    var size: CGFloat = Springboard.Metrics.icon
 
     var body: some View {
         ZStack {
@@ -496,25 +499,26 @@ private struct SpringboardFolderArtwork: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 3) {
                 ForEach(folder.memberIDs.prefix(4), id: \.self) { id in
                     if let entry = entries[id] {
-                        SpringboardIconArt(entry: entry, size: 23)
-                            .frame(width: 25, height: 25)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        SpringboardIconArt(entry: entry, size: size * 0.36)
+                            .frame(width: size * 0.37, height: size * 0.37)
+                            .clipShape(RoundedRectangle(cornerRadius: size * 0.08, style: .continuous))
                     } else {
-                        RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.18))
-                            .frame(width: 25, height: 25)
+                        RoundedRectangle(cornerRadius: size * 0.08).fill(.white.opacity(0.18))
+                            .frame(width: size * 0.37, height: size * 0.37)
                     }
                 }
             }
             .padding(8)
         }
-        .frame(width: Springboard.Metrics.icon, height: Springboard.Metrics.icon)
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 0.7))
+        .frame(width: size, height: size)
+        .overlay(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 0.7))
     }
 }
 
 private struct SpringboardFolderSheet: View {
     let folder: SpringboardFolder
     let entries: [SpringboardEntry]
+    let namespace: Namespace.ID
     @ObservedObject private var layout = SpringboardLayoutStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var folderName = ""
@@ -530,6 +534,9 @@ private struct SpringboardFolderSheet: View {
         ZStack {
             SpringboardWallpaper().overlay(Color.black.opacity(0.14))
             VStack(spacing: 18) {
+                SpringboardFolderArtwork(folder: folder, entries: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) }), size: 92)
+                    .matchedGeometryEffect(id: folder.id, in: namespace)
+                    .padding(.top, 18)
                 TextField("Folder name", text: $folderName)
                     .font(.system(size: 18, weight: .semibold))
                     .multilineTextAlignment(.center)
