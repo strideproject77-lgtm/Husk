@@ -11,6 +11,7 @@ struct LiquidSpringboardView: View {
 
     @State private var query = ""
     @State private var page = 0
+    @Namespace private var glassNamespace
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
@@ -41,12 +42,7 @@ struct LiquidSpringboardView: View {
         ZStack {
             SpringboardWallpaper()
             VStack(spacing: 0) {
-                header
-                    .padding(.top, max(topInset, 24) + 8)
-                    .padding(.horizontal, 22)
-                searchField
-                    .padding(.horizontal, 22)
-                    .padding(.top, 18)
+                topControls
 
                 if searchableEntries.isEmpty {
                     emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -86,6 +82,29 @@ struct LiquidSpringboardView: View {
         }
     }
 
+    @ViewBuilder
+    private var topControls: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 18) {
+                VStack(spacing: 18) {
+                    header
+                        .padding(.top, max(topInset, 24) + 8)
+                        .padding(.horizontal, 22)
+                    searchField
+                        .padding(.horizontal, 22)
+                }
+            }
+        } else {
+            VStack(spacing: 18) {
+                header
+                    .padding(.top, max(topInset, 24) + 8)
+                    .padding(.horizontal, 22)
+                searchField
+                    .padding(.horizontal, 22)
+            }
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
@@ -100,12 +119,17 @@ struct LiquidSpringboardView: View {
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "sparkles")
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-                .frame(width: 44, height: 44)
-                .huskLiquidGlass(in: Circle())
-                .accessibilityLabel("Home Screen")
+            Button {
+                SpringboardState.open(.settings)
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .frame(width: 44, height: 44)
+                    .huskLiquidGlass(in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open Husk Settings")
         }
         .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
     }
@@ -150,7 +174,16 @@ struct LiquidSpringboardView: View {
         }
     }
 
+    @ViewBuilder
     private var dock: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 14) { dockSurface }
+        } else {
+            dockSurface
+        }
+    }
+
+    private var dockSurface: some View {
         HStack(spacing: 0) {
             ForEach(dockEntries) { entry in
                 SpringboardIconButton(entry: entry, size: Springboard.Metrics.dockIcon, showsLabel: false)
@@ -185,7 +218,7 @@ private extension View {
     @ViewBuilder
     func huskLiquidGlass<S: Shape>(in shape: S) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+            self.glassEffect(.regular.interactive(), in: shape)
         } else {
             self.background(.ultraThinMaterial, in: shape)
                 .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
