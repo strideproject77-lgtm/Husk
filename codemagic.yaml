@@ -82,14 +82,20 @@ workflows:
           "$PYTHON3_BIN" -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
           echo "Checking log-branch write permission without changing the remote"
           "$PYTHON3_BIN" scripts/publish_build_logs.py --check-access --builder codemagic
-          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm xcodegen rustup
+          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm xcodegen
           xcodebuild -version
           xcodegen --version
 
           # Prepare the actual Rust iOS target before expensive native builds.
-          export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+          # Reuse a runner-provided rustup; install the Homebrew formula only
+          # when this image does not already have it.
+          export PATH="$HOME/.cargo/bin:$(brew --prefix)/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            brew install rustup
+            export PATH="$(brew --prefix rustup)/bin:$PATH"
+          fi
           command -v rustup >/dev/null 2>&1 || {
-            echo "error: Homebrew rustup was installed but is not available on PATH." >&2
+            echo "error: rustup is unavailable after toolchain setup." >&2
             exit 1
           }
           if ! rustup toolchain list | grep -q '^stable'; then
