@@ -13,6 +13,16 @@ export BACHATA_DIR="${BACHATA_DIR:-$ROOT/third_party/sources/aetherps4-husk}"
 export HUSK_FEX_DIR="${HUSK_FEX_DIR:-$ROOT/third_party/sources/aetherps4-fex}"
 fail() { echo "error: $*" >&2; exit 1; }
 
+retry() {
+    local attempt=1
+    until "$@"; do
+        if [ "$attempt" -ge 3 ]; then return 1; fi
+        echo "[retry $attempt/3] $*" >&2
+        sleep $((attempt * 2))
+        attempt=$((attempt + 1))
+    done
+}
+
 checkout_pinned() {
     local path="$1" remote="$2" ref="$3" commit="$4"
     if [ -e "$path" ] && [ ! -d "$path/.git" ]; then
@@ -24,11 +34,17 @@ checkout_pinned() {
         [ "$actual_remote" = "$remote" ] || fail "$path origin is $actual_remote, expected $remote"
         git -C "$path" diff --quiet || fail "uncommitted tracked changes in $path; refusing to overwrite"
         git -C "$path" diff --cached --quiet || fail "staged changes in $path; refusing to overwrite"
-        git -C "$path" fetch --filter=blob:none --depth 1 origin "$commit"
+        retry git -C "$path" fetch --filter=blob:none --depth 1 origin "$commit" \
+            || fail "could not fetch pinned revision $commit for $path after 3 attempts"
     else
         mkdir -p "$(dirname "$path")"
-        git clone --filter=blob:none --depth 1 --branch "$ref" --single-branch --no-checkout "$remote" "$path"
-        git -C "$path" fetch --filter=blob:none --depth 1 origin "$commit"
+        local clone_tmp="${path}.clone.$"
+        rm -rf "$clone_tmp"
+        retry git clone --filter=blob:none --depth 1 --branch "$ref" --single-branch --no-checkout "$remote" "$clone_tmp" \
+            || { rm -rf "$clone_tmp"; fail "could not clone $remote after 3 attempts"; }
+        mv "$clone_tmp" "$path"
+        retry git -C "$path" fetch --filter=blob:none --depth 1 origin "$commit" \
+            || fail "could not fetch pinned revision $commit for $path after 3 attempts"
     fi
     git -C "$path" checkout --force -B "$ref" "$commit"
     [ "$(git -C "$path" rev-parse HEAD)" = "$commit" ] || fail "wrong pinned revision in $path"
@@ -41,7 +57,8 @@ checkout_pinned "$HUSK_FEX_DIR" "$FEX_REPO" "$FEX_REF" "$FEX_COMMIT"
 
 echo "##### Initializing pinned Bachata/AetherPS4 dependencies"
 git -C "$BACHATA_DIR" submodule sync --recursive
-git -C "$BACHATA_DIR" submodule update --init --recursive --depth 1 --jobs "$JOBS"
+retry git -C "$BACHATA_DIR" submodule update --init --recursive --depth 1 --jobs "$JOBS" \
+    || fail "could not initialize all pinned Bachata submodules after 3 attempts"
 if git -C "$BACHATA_DIR" submodule status --recursive | grep -E '^[+-U]'; then
     fail "one or more Bachata submodules are not at their pinned revisions"
 fi

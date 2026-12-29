@@ -17,6 +17,7 @@ HOST_TOOLS="$BACHATA/runtime/build/host-tools"
 FONT_TOOL="$HOST_TOOLS/Dear_ImGui_FontEmbed"
 FONT_SOURCE="$BACHATA/externals/dear_imgui/misc/fonts/binary_to_compressed_c.cpp"
 OUT="$HUSK/build/ios-arm64/lib"
+LOGS="$HUSK/build/logs"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 IOS_CC="$(xcrun --sdk iphoneos --find clang)"
 IOS_CXX="$(xcrun --sdk iphoneos --find clang++)"
@@ -38,7 +39,7 @@ echo "PS4 source pair: Bachata $CORE_REV ($BACHATA_REF), FEXCore $FEX_REV ($FEX_
 
 # The cross-build cannot execute a target-architecture font converter. Build it natively.
 [ -s "$FONT_SOURCE" ] || fail "Dear ImGui font converter source missing: $FONT_SOURCE"
-mkdir -p "$HOST_TOOLS"
+mkdir -p "$HOST_TOOLS" "$LOGS"
 "$HOST_CXX" -std=c++11 -O2 "$FONT_SOURCE" -o "$FONT_TOOL"
 [ -x "$FONT_TOOL" ] || fail "native Dear ImGui font converter was not produced"
 
@@ -52,10 +53,11 @@ cmake -S "$FEX_SRC" -B "$FEX_BUILD" -G "Unix Makefiles" \
     -DENABLE_LTO=OFF -DENABLE_CCACHE=ON -DENABLE_ASSERTIONS=OFF \
     -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF -DENABLE_OFFLINE_TELEMETRY=OFF \
     -DENABLE_FEX_ALLOCATOR=OFF -DTUNE_ARCH=generic -DTUNE_CPU=none \
-    -DCMAKE_CXX_FLAGS=-DMETA_NO_STD_FORWARD_DECLARATIONS
+    -DCMAKE_CXX_FLAGS=-DMETA_NO_STD_FORWARD_DECLARATIONS 2>&1 | tee "$LOGS/ps4-fex-configure.log"
 
 echo "##### building FEXCore static libraries"
-cmake --build "$FEX_BUILD" --parallel "$JOBS" --target FEXCore Common CommonTools JemallocLibs
+cmake --build "$FEX_BUILD" --parallel "$JOBS" --target FEXCore Common CommonTools JemallocLibs \
+    2>&1 | tee "$LOGS/ps4-fex-build.log"
 
 echo "##### configuring iOS PS4 module"
 cmake -S "$BACHATA" -B "$CORE_BUILD" -G Ninja \
@@ -68,10 +70,11 @@ cmake -S "$BACHATA" -B "$CORE_BUILD" -G Ninja \
     -DENABLE_SHADPS4_IOS_LIB=ON -DENABLE_HUSK_MODULE=ON \
     -DENABLE_DISCORD_RPC=OFF -DENABLE_UPDATER=OFF \
     -DIMGUI_FONT_EMBED_EXECUTABLE="$FONT_TOOL" \
-    -DALLOWS_ONESHOT_TIMERS_WITH_TIMEOUT_ZERO_EXITCODE=0
+    -DALLOWS_ONESHOT_TIMERS_WITH_TIMEOUT_ZERO_EXITCODE=0 2>&1 | tee "$LOGS/ps4-core-configure.log"
 
 echo "##### building libhuskps4.dylib"
-cmake --build "$CORE_BUILD" --parallel "$JOBS" --target huskps4
+cmake --build "$CORE_BUILD" --parallel "$JOBS" --target huskps4 \
+    2>&1 | tee "$LOGS/ps4-core-build.log"
 DYLIB="$CORE_BUILD/libhuskps4.dylib"
 [ -s "$DYLIB" ] || fail "CMake did not produce $DYLIB"
 lipo -verify_arch arm64 "$DYLIB" || fail "PS4 module is not an arm64 Mach-O binary"

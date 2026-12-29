@@ -32,7 +32,7 @@ else
 fi
 
 echo "[sha ] verifying"
-curl -fsL "$BASE/$NETBOOT.sha256" -o "$NETBOOT.sha256"
+curl -fsL --retry 3 --retry-delay 2 "$BASE/$NETBOOT.sha256" -o "$NETBOOT.sha256"
 shasum -a 256 -c "$NETBOOT.sha256"
 
 if [ ! -s vmlinuz-virt ] || [ ! -s initramfs-virt ]; then
