@@ -54,7 +54,7 @@ jobs:
           test -s src/app/project.yml
           echo "Source commit: $GITHUB_SHA"
           echo "Builder: GitHub Actions"
-          echo "Note: the PS4 layer requires the external Bachata-S4 and husk-fex source trees."
+          echo "PS4 core and FEXCore sources are fetched at pinned revisions by ci_build.sh."
 
       - name: Build full Husk IPA and TrollStore TIPA
         env:

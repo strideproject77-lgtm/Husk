@@ -164,12 +164,14 @@ targets:
         script: |
           set -e
           GUEST="$SRCROOT/../../guests/phase0"
-          if [ ! -f "$GUEST/vmlinuz-virt" ]; then
-            echo "error: guest missing. Run ./scripts/fetch_phase0_guest.sh" >&2
-            exit 1
-          fi
+          for required in vmlinuz-virt initramfs-virt edk2-aarch64-code.fd; do
+            if [ ! -s "$GUEST/$required" ]; then
+              echo "error: guest prerequisite missing: $GUEST/$required. Run ./scripts/fetch_phase0_guest.sh after QEMU sources are fetched." >&2
+              exit 1
+            fi
+          done
           mkdir -p "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-          cp "$GUEST/vmlinuz-virt" "$GUEST/initramfs-virt" \
+          cp "$GUEST/vmlinuz-virt" "$GUEST/initramfs-virt" "$GUEST/edk2-aarch64-code.fd" \
              "$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
 
           # QEMU loads option ROMs by name from its data directory (-L). The full

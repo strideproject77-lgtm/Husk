@@ -35,19 +35,32 @@ echo "[sha ] verifying"
 curl -fsL "$BASE/$NETBOOT.sha256" -o "$NETBOOT.sha256"
 shasum -a 256 -c "$NETBOOT.sha256"
 
-if [ ! -f vmlinuz-virt ]; then
-    echo "[tar ] unpacking kernel + initramfs"
+if [ ! -s vmlinuz-virt ] || [ ! -s initramfs-virt ]; then
+    echo "[tar ] unpacking missing kernel/initramfs files"
     tar -xf "$NETBOOT"
-    find . -name 'vmlinuz-virt' -exec cp {} ./vmlinuz-virt \; 2>/dev/null || true
-    find . -name 'initramfs-virt' -exec cp {} ./initramfs-virt \; 2>/dev/null || true
+    if [ ! -s vmlinuz-virt ]; then
+        kernel_src="$(find . -type f -name 'vmlinuz-virt' ! -path './vmlinuz-virt' -print -quit)"
+        [ -n "$kernel_src" ] && cp "$kernel_src" ./vmlinuz-virt
+    fi
+    if [ ! -s initramfs-virt ]; then
+        initramfs_src="$(find . -type f -name 'initramfs-virt' ! -path './initramfs-virt' -print -quit)"
+        [ -n "$initramfs_src" ] && cp "$initramfs_src" ./initramfs-virt
+    fi
 fi
 
-# edk2 firmware, for the Phase 1 ISO/disk path.
+for required in vmlinuz-virt initramfs-virt; do
+    [ -s "$required" ] || { echo "error: Alpine archive did not provide $required" >&2; exit 1; }
+done
+
+# edk2 firmware, for the Phase 1 ISO/disk path. QEMU source must already be fetched.
 FW_SRC="$HUSK_ROOT/third_party/build/qemu-10.0.12-utm/pc-bios/edk2-aarch64-code.fd.bz2"
-if [ -f "$FW_SRC" ] && [ ! -f edk2-aarch64-code.fd ]; then
+[ -s "$FW_SRC" ] || { echo "error: QEMU edk2 firmware archive missing: $FW_SRC" >&2; exit 1; }
+if [ ! -s edk2-aarch64-code.fd ]; then
     echo "[bz2 ] unpacking edk2-aarch64-code.fd"
-    bunzip2 -c "$FW_SRC" > edk2-aarch64-code.fd
+    bunzip2 -c "$FW_SRC" > edk2-aarch64-code.fd.part
+    mv edk2-aarch64-code.fd.part edk2-aarch64-code.fd
 fi
+[ -s edk2-aarch64-code.fd ] || { echo "error: edk2 firmware extraction is empty" >&2; exit 1; }
 
 echo "--- guests/phase0 ---"
 ls -la "$OUT" | grep -vE '^total|\.part$'

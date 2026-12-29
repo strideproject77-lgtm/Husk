@@ -197,8 +197,12 @@ stage_qemu() {
     ios_ldflags="$LDFLAGS"
     probe_dir="$dir/_husk_native_probe"
     rm -rf "$probe_dir"; mkdir -p "$probe_dir"
-    printf 'int main(void) { return 0; }\n' | "$native_cc" -x c -o "$probe_dir/native-probe" -
-    "$probe_dir/native-probe" || fail "native macOS compiler probe" "$probe_dir/native-probe.log"
+    native_probe_log="$LOGS/native-macos-compiler.log"
+    (
+      unset CFLAGS CXXFLAGS CPPFLAGS OBJCFLAGS LDFLAGS
+      printf 'int main(void) { return 0; }\n' | "$native_cc" -x c -o "$probe_dir/native-probe" -
+      "$probe_dir/native-probe"
+    ) >"$native_probe_log" 2>&1 || fail "native macOS compiler probe" "$native_probe_log"
     rm -rf "$probe_dir"
 
     grep -q 'needs_exe_wrapper = true' "$dir/configure" || \

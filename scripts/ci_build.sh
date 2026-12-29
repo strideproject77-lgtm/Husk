@@ -10,8 +10,20 @@ cd "$HUSK_ROOT"
 
 step() { printf '\n\033[1;34m##### %s\033[0m\n' "$*"; }
 
-step "fetch sources"
+step "fetch QEMU and base sources"
 ./scripts/fetch_sources.sh
+
+# Build the mandatory PS4 dylib before the long QEMU/ANGLE stages.
+export BACHATA_DIR="${BACHATA_DIR:-$HUSK_ROOT/third_party/sources/aetherps4-husk}"
+export HUSK_FEX_DIR="${HUSK_FEX_DIR:-$HUSK_ROOT/third_party/sources/aetherps4-fex}"
+export BACHATA_REF="${BACHATA_REF:-husk}"
+export HUSK_FEX_REF="${HUSK_FEX_REF:-fex-snapshot}"
+export BACHATA_COMMIT="${BACHATA_COMMIT:-03c2deba16f6450f651a51b0e6ae45b66305022b}"
+export HUSK_FEX_COMMIT="${HUSK_FEX_COMMIT:-220ab1e6d5aec14e43428f97c75530fc0113ce08}"
+step "PS4 source preflight"
+./scripts/fetch_ps4_sources.sh
+step "FEXCore + PS4 console module"
+./scripts/build_ps4_ios.sh
 
 step "dependencies: libffi glib pixman libucontext libslirp"
 ./scripts/build_ios.sh libffi glib pixman libucontext libslirp
