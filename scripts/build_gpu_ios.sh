@@ -36,7 +36,8 @@ fetch () {
 fetch epoxy https://github.com/utmapp/libepoxy.git   "$EPOXY_COMMIT"
 fetch virgl https://github.com/utmapp/virglrenderer.git "$VIRGL_COMMIT"
 
-export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
+unset PKG_CONFIG_PATH
 
 echo "==> libepoxy"
 # epoxy dlopens EGL by a hardcoded per-platform name, and on iOS that is
@@ -46,7 +47,15 @@ echo "==> libepoxy"
 # Frameworks directory -- exactly how the QEMU dylib beside it is found.
 ( cd "$GPU/epoxy"
   git checkout -q -- src/dispatch_common.c 2>/dev/null || true
-  patch -p1 --silent < "$HUSK_ROOT/patches/husk-epoxy-ios-egl-path.patch"
+  EPOXY_PATCH="$HUSK_ROOT/patches/husk-epoxy-ios-egl-path.patch"
+  if patch --batch --reverse --dry-run -p1 < "$EPOXY_PATCH" >/dev/null 2>&1; then
+      echo "[skip] iOS EGL path patch already applied"
+  elif patch --batch --forward --dry-run -p1 < "$EPOXY_PATCH" >/dev/null 2>&1; then
+      patch --batch --forward --silent -p1 < "$EPOXY_PATCH"
+  else
+      echo "error: libepoxy patch does not apply cleanly to pinned commit $EPOXY_COMMIT" >&2
+      exit 1
+  fi
   rm -rf _build
   $MESON setup _build --cross-file "$HUSK_ROOT/build/ios-arm64/cross-ios.meson" \
       --prefix "$PREFIX" --default-library=static \

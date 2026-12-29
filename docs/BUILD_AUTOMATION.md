@@ -16,13 +16,13 @@ Husk has two independent iOS package builders. Both build the real Xcode app and
 3. Select source branch `main` and start `husk-ios` whenever needed. Each CodeMagic workflow invocation is archived independently.
 4. Download `Husk.ipa`, `Husk.tipa`, and the CodeMagic build transcript from CodeMagic artifacts.
 
-The CodeMagic workflow is the manually started fallback builder. Every build that reaches CodeMagic's publishing phase runs the log uploader, including builds that fail during dependency installation, tests, compilation, or package validation. CodeMagic documents that publishing scripts run regardless of build status, except when a build is canceled or times out: [Codemagic YAML publishing scripts](https://docs.codemagic.io/yaml-publishing/post-publish/).
+The CodeMagic workflow is the manually started fallback builder. Its shell EXIT trap runs the log uploader after success or ordinary script failure. A canceled or hard-timed-out build cannot guarantee the trap will run. Before installing large native dependencies, the workflow tests the publisher and performs a Git push dry-run against the log branch; the dry-run does not update the remote ref.
 
 ## CodeMagic log branch
 
 Only CodeMagic logs are committed to the dedicated `husk-codemagic-logs` branch. The source build always checks out `main`; the log branch is only a destination for build transcripts.
 
-The three build stages append their console output to `build/logs/codemagic-build.log`. The final uploader runs under `publishing.scripts`, not as a shell trap inside the build step. This is important: it still runs when an earlier CodeMagic script step fails.
+The build transcript and stage-specific logs are collected under `build/logs/`. The uploader is invoked by the build script's EXIT trap, so it runs after ordinary build failures as well as successful builds.
 
 Each CodeMagic run is stored in its own immutable directory:
 
