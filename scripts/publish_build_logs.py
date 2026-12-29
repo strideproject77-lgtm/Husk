@@ -155,7 +155,8 @@ class GitPublisher:
                 self.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{self.branch}")
                 self.git(work, "checkout", "-B", self.branch, "FETCH_HEAD")
             elif probe.returncode == 2:
-                self.git(work, "checkout", "--orphan", self.branch)
+                # git init already created the empty destination branch locally.
+                pass
             else:
                 detail = (probe.stderr or probe.stdout).strip()[-3000:]
                 raise RuntimeError(
