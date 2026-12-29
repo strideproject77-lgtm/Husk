@@ -6,6 +6,7 @@ workflows:
 
     cache:
       cache_paths:
+        - $HOME/Library/Caches/Homebrew/downloads
         - $HOME/.cargo/registry
         - $HOME/.cargo/git
         - $HOME/.rustup/toolchains
@@ -58,11 +59,15 @@ workflows:
           trap publish_logs_on_exit EXIT
           exec > >(tee -a "$ROOT/build/logs/codemagic-build.log") 2>&1
 
+          test -n "${HUSK_LOGS_GITHUB_TOKEN:-}" || {
+            echo "HUSK_LOGS_GITHUB_TOKEN is missing from CodeMagic environment group 'husk-ios'." >&2
+            exit 1
+          }
           export HOMEBREW_NO_AUTO_UPDATE=1
           export HOMEBREW_NO_INSTALL_CLEANUP=1
-          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm python@3.12
-          # Use an isolated, deterministic Python instead of the runner's pyenv shim.
-          # Meson probes the Python executable recorded in the iOS cross file.
+          # Install Python first so log-branch permission is checked before
+          # downloading QEMU/Metal or compiling the native dependency stack.
+          brew install python@3.12
           BREW_PYTHON="$(brew --prefix python@3.12)/bin/python3.12"
           test -x "$BREW_PYTHON"
           "$BREW_PYTHON" -m venv "$ROOT/build/python-venv"
@@ -72,7 +77,11 @@ workflows:
           "$PYTHON3_BIN" -m pip install PyYAML
           python3 --version
           python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
-          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          echo "Running publisher tests before expensive build stages"
+          "$PYTHON3_BIN" -m unittest discover -s tests -p 'test_publish_build_logs.py' -v
+          echo "Checking log-branch write permission without changing the remote"
+          "$PYTHON3_BIN" scripts/publish_build_logs.py --check-access --builder codemagic
+          brew install autoconf automake cmake libtool meson ninja pkg-config qemu nasm xcodegen
           xcodebuild -version
           xcodegen --version
 

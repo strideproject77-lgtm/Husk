@@ -151,11 +151,20 @@ build_meson() {
 apply_patch() {
     local dir="$1"
     local patch="$2"
-    local stamp="$SRC/$dir/.husk-patched"
+    local source="$SRC/$dir"
+    local patch_file="$HUSK_ROOT/patches/$patch"
+    local stamp="$source/.husk-patched"
+    local patch_log="$LOGS/patch-$dir.log"
     [ -f "$stamp" ] && return 0
-    [ -f "$HUSK_ROOT/patches/$patch" ] || return 0
+    [ -f "$patch_file" ] || return 0
     echo "[patch] $dir <- $patch"
-    ( cd "$SRC/$dir" && patch -p1 -N -r - < "$HUSK_ROOT/patches/$patch" ) >/dev/null 2>&1
+    if (cd "$source" && patch --batch --forward --dry-run -p1 < "$patch_file") >"$patch_log" 2>&1; then
+        (cd "$source" && patch --batch --forward -p1 < "$patch_file") >>"$patch_log" 2>&1 || fail "patch $patch" "$patch_log"
+    elif (cd "$source" && patch --batch --reverse --dry-run -p1 < "$patch_file") >>"$patch_log" 2>&1; then
+        echo "[skip] $patch is already applied"
+    else
+        fail "patch $patch" "$patch_log"
+    fi
     touch "$stamp"
 }
 
@@ -176,24 +185,44 @@ stage_qemu() {
     local log="$LOGS/qemu.log"
     done_stage qemu && { echo "[skip] qemu"; return 0; }
     apply_patch qemu-10.0.12-utm qemu-10.0.12-utm.patch
-    # QEMU is cross-compiling iOS code on an Apple Silicon macOS build
-    # machine. Its Meson cross file describes the iOS target compiler, while
-    # Meson also needs a native build-machine C compiler for generators such
-    # as target/hexagon/gen_semantics.c. --host-cc writes that native compiler
-    # into QEMU's config-meson.native; without it Meson reports:
-    # "No build machine compiler for target/hexagon/gen_semantics.c".
-    # Keep needs_exe_wrapper in the cross file so iOS test binaries are never
-    # executed on the macOS builder.
+    # QEMU's native Hexagon generators are compiled for the macOS build
+    # machine. The dependency stages export iOS CFLAGS/LDFLAGS globally;
+    # leaking those flags into Meson's native compiler probe makes the macOS
+    # compiler target iOS and leaves Meson without a build-machine compiler.
+    local native_cc ios_cflags ios_cxxflags ios_objcflags ios_ldflags probe_dir
+    native_cc="$(xcrun --sdk macosx --find clang)"
+    ios_cflags="$CFLAGS"
+    ios_cxxflags="$CXXFLAGS"
+    ios_objcflags="$OBJCFLAGS"
+    ios_ldflags="$LDFLAGS"
+    probe_dir="$dir/_husk_native_probe"
+    rm -rf "$probe_dir"; mkdir -p "$probe_dir"
+    printf 'int main(void) { return 0; }\n' | "$native_cc" -x c -o "$probe_dir/native-probe" -
+    "$probe_dir/native-probe" || fail "native macOS compiler probe" "$probe_dir/native-probe.log"
+    rm -rf "$probe_dir"
+
     grep -q 'needs_exe_wrapper = true' "$dir/configure" || \
         sed -i '' 's|^  echo "\[properties\]" >> \$cross$|&\
   echo "needs_exe_wrapper = true" >> $cross|' "$dir/configure"
+    grep -q 'needs_exe_wrapper = true' "$dir/configure" || {
+        echo "Could not add needs_exe_wrapper to QEMU configure cross file." >&2
+        exit 1
+    }
+
     banner "building qemu (this is the long one)"
     rm -rf "$dir/_husk_build"; mkdir -p "$dir/_husk_build"
+    # Keep target CC/CXX, but remove iOS flags from the environment so
+    # Meson's native build-machine compiler probe remains macOS-native.
     ( cd "$dir/_husk_build" \
+      && unset CFLAGS CXXFLAGS CPPFLAGS OBJCFLAGS LDFLAGS \
       && ../configure \
             --prefix="$PREFIX" \
             --cross-prefix="" \
-            --host-cc="$(xcrun --sdk macosx --find clang)" \
+            --host-cc="$native_cc" \
+            --extra-cflags="$ios_cflags" \
+            --extra-cxxflags="$ios_cxxflags" \
+            --extra-objcflags="$ios_objcflags" \
+            --extra-ldflags="$ios_ldflags" \
             --target-list=aarch64-softmmu \
             --enable-shared-lib \
             --with-coroutine=libucontext \
@@ -208,7 +237,10 @@ stage_qemu() {
             --disable-png --disable-vte --disable-zstd \
             --disable-nettle --disable-gcrypt --disable-auth-pam \
             --disable-install-blobs --disable-sparse --disable-debug-info \
-            --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS" \
+      && test -s config-meson.native \
+      && grep -Fq "$native_cc" config-meson.native \
+      && { echo "--- QEMU native Meson file ---"; cat config-meson.native; } \
+      && { echo "--- QEMU cross Meson file ---"; grep -E '^(c =|needs_exe_wrapper|system =)' config-meson.cross; } \
       && make -j"$NCPU" ) > "$log" 2>&1 || fail qemu "$log"
     husk_stage_dylib
     mark_stage qemu

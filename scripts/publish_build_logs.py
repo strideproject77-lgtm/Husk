@@ -103,7 +103,12 @@ def git_auth_header(token: str) -> str:
 
 def github_permission_hint(detail: str) -> str:
     lowered = detail.lower()
-    denied = "403" in lowered or ("permission to " in lowered and "denied" in lowered)
+    denied = (
+        "403" in lowered
+        or ("permission to " in lowered and "denied" in lowered)
+        or "write access to repository not granted" in lowered
+        or "resource not accessible by personal access token" in lowered
+    )
     if not denied:
         return ""
     return (
@@ -135,6 +140,40 @@ class GitPublisher:
             raise RuntimeError(f"Git operation '{' '.join(args[:2])}' failed "
                                f"(exit {result.returncode}): {detail}")
         return result
+
+    def check_write_access(self) -> str:
+        """Test GitHub receive-pack permission with a local-only dry run."""
+        with tempfile.TemporaryDirectory(prefix="husk-log-preflight-") as temporary:
+            work = Path(temporary)
+            self.git(work, "init", "--initial-branch", self.branch)
+            self.git(work, "config", "user.name", "Husk CodeMagic Permission Preflight")
+            self.git(work, "config", "user.email", "husk-codemagic-preflight@users.noreply.github.com")
+            self.git(work, "remote", "add", "origin", self.remote)
+            probe = self.git(work, "ls-remote", "--exit-code", "--heads", "origin",
+                             f"refs/heads/{self.branch}", check=False)
+            if probe.returncode == 0 and probe.stdout.strip():
+                self.git(work, "fetch", "--no-tags", "origin", f"refs/heads/{self.branch}")
+                self.git(work, "checkout", "-B", self.branch, "FETCH_HEAD")
+            elif probe.returncode == 2:
+                self.git(work, "checkout", "--orphan", self.branch)
+            else:
+                detail = (probe.stderr or probe.stdout).strip()[-3000:]
+                raise RuntimeError(
+                    f"Cannot inspect destination branch {self.branch} "
+                    f"(git ls-remote exit {probe.returncode}): {detail}"
+                    f"{github_permission_hint(detail)}"
+                )
+            self.git(work, "commit", "--allow-empty", "-m",
+                     "CodeMagic log publisher permission preflight")
+            dry_run = self.git(work, "push", "--dry-run", "origin",
+                                f"HEAD:refs/heads/{self.branch}", check=False)
+            if dry_run.returncode:
+                detail = (dry_run.stderr or dry_run.stdout).strip()[-3000:]
+                raise RuntimeError(
+                    f"GitHub log-branch write preflight failed (exit {dry_run.returncode}): "
+                    f"{detail}{github_permission_hint(detail)}"
+                )
+            return f"https://github.com/{self.repository}/tree/{self.branch}"
 
     def publish(self, files: dict[str, bytes], build_id: str) -> str:
         with tempfile.TemporaryDirectory(prefix="husk-log-publish-") as temporary:
@@ -187,8 +226,10 @@ class GitPublisher:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log_directory", type=Path)
+    parser.add_argument("log_directory", type=Path, nargs="?")
     parser.add_argument("--builder", choices=("codemagic",), default="codemagic")
+    parser.add_argument("--check-access", action="store_true",
+                        help="verify log-branch push permission without changing the remote")
     args = parser.parse_args()
     token = os.environ.get("HUSK_LOGS_GITHUB_TOKEN", "")
     repository = os.environ.get("HUSK_LOGS_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY", "")
@@ -198,12 +239,19 @@ def main() -> int:
     if not repository:
         parser.error("HUSK_LOGS_REPOSITORY is missing")
     try:
+        publisher = GitPublisher(token, repository, branch)
+        if args.check_access:
+            url = publisher.check_write_access()
+            print(f"GitHub log-branch write preflight passed: {url}")
+            return 0
+        if args.log_directory is None:
+            parser.error("log_directory is required unless --check-access is used")
         payload = collect_logs(args.log_directory)
         commit = os.environ.get("CM_COMMIT") or "unknown"
         build_id = os.environ.get("CM_BUILD_ID") or os.environ.get("CM_BUILD_NUMBER")
         build_id = build_id or f"unknown-{int(time.time())}"
         files = build_archive_files(payload, args.builder, commit, build_id)
-        url = GitPublisher(token, repository, branch).publish(files, build_id)
+        url = publisher.publish(files, build_id)
     except Exception as error:
         print(f"ERROR: build-log publication failed: {error}", file=sys.stderr)
         return 1

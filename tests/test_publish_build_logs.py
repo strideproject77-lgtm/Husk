@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publish_build_logs import (MAX_PART_BYTES, build_archive_files, collect_logs,
+from publish_build_logs import (MAX_PART_BYTES, GitPublisher, build_archive_files, collect_logs,
                                 git_auth_header, github_permission_hint, redact, split_bytes)
 
 
@@ -24,6 +24,44 @@ class BuildLogPublisherTests(unittest.TestCase):
         self.assertIn("CodeMagic's 'husk-ios' environment group", hint)
         self.assertIn("Contents: Read and write", hint)
         self.assertEqual(github_permission_hint("temporary network failure"), "")
+        self.assertIn("Contents: Read and write",
+                      github_permission_hint("Write access to repository not granted"))
+        self.assertIn("Contents: Read and write",
+                      github_permission_hint("Resource not accessible by personal access token"))
+
+    def test_write_preflight_uses_dry_run_only(self):
+        import subprocess
+        from unittest.mock import patch
+        publisher = GitPublisher("example-token", "strideproject77-lgtm/Husk", "husk-codemagic-logs")
+        ok = subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
+        probe = subprocess.CompletedProcess([], 0, stdout="abc refs/heads/husk-codemagic-logs", stderr="")
+        calls = []
+        def fake_git(cwd, *args, check=True):
+            calls.append(args)
+            return probe if args[:1] == ("ls-remote",) else ok
+        with patch.object(publisher, "git", side_effect=fake_git):
+            url = publisher.check_write_access()
+        self.assertIn("husk-codemagic-logs", url)
+        self.assertTrue(any(args[:2] == ("push", "--dry-run") for args in calls))
+        self.assertFalse(any(args[:1] == ("push",) and "--dry-run" not in args for args in calls))
+
+    def test_write_preflight_reports_read_only_token(self):
+        import subprocess
+        from unittest.mock import patch
+        publisher = GitPublisher("example-token", "strideproject77-lgtm/Husk", "husk-codemagic-logs")
+        ok = subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
+        probe = subprocess.CompletedProcess([], 0, stdout="abc refs/heads/husk-codemagic-logs", stderr="")
+        denied = subprocess.CompletedProcess([], 128, stdout="",
+            stderr="remote: Write access to repository not granted (403)")
+        def fake_git(cwd, *args, check=True):
+            if args[:1] == ("ls-remote",):
+                return probe
+            if args[:2] == ("push", "--dry-run"):
+                return denied
+            return ok
+        with patch.object(publisher, "git", side_effect=fake_git):
+            with self.assertRaisesRegex(RuntimeError, "Contents: Read and write"):
+                publisher.check_write_access()
 
     def test_archive_keeps_each_build_and_latest_pointer(self):
         payload = b"first line\nsecond line\n"
