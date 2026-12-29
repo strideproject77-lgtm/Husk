@@ -38,10 +38,17 @@ checkout_pinned() {
             || fail "could not fetch pinned revision $commit for $path after 3 attempts"
     else
         mkdir -p "$(dirname "$path")"
-        local clone_tmp="${path}.clone.$"
-        rm -rf "$clone_tmp"
-        retry git clone --filter=blob:none --depth 1 --branch "$ref" --single-branch --no-checkout "$remote" "$clone_tmp" \
-            || { rm -rf "$clone_tmp"; fail "could not clone $remote after 3 attempts"; }
+        local clone_tmp="${path}.clone.$(date +%s)"
+        local clone_attempt=1
+        while ! git clone --filter=blob:none --depth 1 --branch "$ref" --single-branch --no-checkout "$remote" "$clone_tmp"; do
+            rm -rf "$clone_tmp"
+            if [ "$clone_attempt" -ge 3 ]; then
+                fail "could not clone $remote after 3 attempts"
+            fi
+            echo "[retry $clone_attempt/3] git clone $remote" >&2
+            sleep $((clone_attempt * 2))
+            clone_attempt=$((clone_attempt + 1))
+        done
         mv "$clone_tmp" "$path"
         retry git -C "$path" fetch --filter=blob:none --depth 1 origin "$commit" \
             || fail "could not fetch pinned revision $commit for $path after 3 attempts"
